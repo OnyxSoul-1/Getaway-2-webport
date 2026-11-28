@@ -1,0 +1,10 @@
+# Local user-supplied builds and extracted game assets
+*.apk
+*.apk.part*
+*.bar
+*.pxc
+dropbox/
+__pycache__/
+
+# Ephemeral local research exports
+.cache/

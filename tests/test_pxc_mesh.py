@@ -1,0 +1,42 @@
+import struct
+import unittest
+
+from tools.pxc_mesh import meshes_from_pxc, to_obj
+
+
+def pxc(fmt=0x2141, stride=28):
+    vertices = [(-1.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+    header = bytearray(52)
+    struct.pack_into('<IIII', header, 32, 1, 1, fmt, len(vertices))
+    body = bytearray(header)
+    for v in vertices:
+        body += struct.pack('<fff', *v) + bytes(stride - 12)
+    body += struct.pack('<III3H', 4, 3, 0x10000, 0, 1, 2) + b'GaRM'
+    return b'M<+\x1a\x45\0\x01\0' + b'MESH' + struct.pack('<I', len(body)) + body
+
+
+class MeshTests(unittest.TestCase):
+    def test_obj_geometry(self):
+        meshes, skipped = meshes_from_pxc(pxc())
+        self.assertEqual(skipped, 0)
+        self.assertEqual(len(meshes), 1)
+        self.assertEqual(meshes[0][0][0], (-1, 0, 0))
+        self.assertIn('f 1 2 3\n', to_obj(meshes))
+
+    def test_multiple_mesh_offsets(self):
+        a = pxc()
+        meshes, _ = meshes_from_pxc(a + a[8:])
+        obj = to_obj(meshes)
+        self.assertIn('f 4 5 6\n', obj)
+
+    def test_invalid_or_unsupported(self):
+        with self.assertRaises(ValueError): meshes_from_pxc(b'bad')
+        self.assertEqual(meshes_from_pxc(pxc(fmt=0xffffffff))[0], [])
+        self.assertEqual(meshes_from_pxc(pxc()[:-1])[0], [])
+        bad = bytearray(pxc())
+        at = bad.find(b'GaRM') - 2
+        struct.pack_into('<H', bad, at, 99)
+        self.assertEqual(meshes_from_pxc(bad)[0], [])
+
+
+if __name__ == '__main__': unittest.main()
