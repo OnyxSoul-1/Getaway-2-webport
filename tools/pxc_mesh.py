@@ -19,14 +19,17 @@ MAX_INDICES = 3_000_000
 MAX_FILE = 128 * 1024 * 1024
 
 
-def meshes_from_pxc(data):
-    if len(data) < 8 or data[:4] != b'M<+\x1a':
-        raise ValueError('not a recognized unwrapped PXC scene object')
+def meshes_from_pxc(data, with_offsets=False):
     if len(data) > MAX_FILE:
         raise ValueError('PXC exceeds safety limit')
+    if data[:4] == b'M<+\x1a':
+        pos = 8
+    elif data[:8] == b'\x17\x39\x7e\xb1\x00\x00\x01\x00' and data[8:12] == b'M<+\x1a':
+        pos = 16
+    else:
+        raise ValueError('not a recognized unwrapped PXC scene object')
     meshes = []
     skipped = 0
-    pos = 8
     while True:
         at = data.find(b'MESH', pos)
         if at < 0:
@@ -69,7 +72,7 @@ def meshes_from_pxc(data):
         if not all(math.isfinite(c) and abs(c) <= 1e7 for v in vertices for c in v):
             skipped += 1
             continue
-        meshes.append((vertices, indices))
+        meshes.append((vertices, indices, at) if with_offsets else (vertices, indices))
         pos = end
     return meshes, skipped
 
