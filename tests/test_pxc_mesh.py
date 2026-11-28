@@ -36,6 +36,22 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(meshes[0][2], 16)
         self.assertEqual(meshes[0][1], (0, 1, 2))
 
+    def test_observed_two_stream_layout(self):
+        original = bytearray(pxc())
+        struct.pack_into('<I', original, 16 + 32, 2)
+        index = original.find(struct.pack('<III3H', 4, 3, 0x10000, 0, 1, 2))
+        extra = struct.pack('<III', 0xa141, 4, 0x10005) + bytes(4 * 36)
+        original[index:index] = extra
+        struct.pack_into('<I', original, 12, len(original) - 16)
+        meshes, skipped = meshes_from_pxc(bytes(original))
+        self.assertEqual(skipped, 0)
+        self.assertEqual(meshes[0][1], (0, 1, 2))
+        # Indexing the unexplained stream is not supported.
+        struct.pack_into('<H', original, index + len(extra) + 12, 3)
+        self.assertEqual(meshes_from_pxc(bytes(original))[0], [])
+        original[index:index + 4] = struct.pack('<I', 0xdeadbeef)
+        self.assertEqual(meshes_from_pxc(bytes(original))[0], [])
+
     def test_invalid_or_unsupported(self):
         with self.assertRaises(ValueError): meshes_from_pxc(b'bad')
         self.assertEqual(meshes_from_pxc(pxc(fmt=0xffffffff))[0], [])

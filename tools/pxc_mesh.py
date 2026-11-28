@@ -43,7 +43,8 @@ def meshes_from_pxc(data, with_offsets=False):
         if end > len(data) or size < 52:
             skipped += 1
             continue
-        if struct.unpack_from('<II', data, start + 32) != (1, 1):
+        vertex_streams, index_streams = struct.unpack_from('<II', data, start + 32)
+        if vertex_streams not in (1, 2) or index_streams != 1:
             skipped += 1
             continue
         fmt, count = struct.unpack_from('<II', data, start + 40)
@@ -53,6 +54,18 @@ def meshes_from_pxc(data, with_offsets=False):
             continue
         vertices_start = start + 52
         index_header = vertices_start + count * stride
+        if vertex_streams == 2:
+            # The observed SmallTown tile has a separate four-vertex stream,
+            # followed by indices referencing only the first stream. Its
+            # purpose is not known; don't pretend to export its geometry.
+            if index_header + 12 > end:
+                skipped += 1
+                continue
+            extra_fmt, extra_count, extra_type = struct.unpack_from('<III', data, index_header)
+            if extra_fmt != 0xa141 or extra_count != 4 or extra_type != 0x10005:
+                skipped += 1
+                continue
+            index_header += 12 + extra_count * 36
         if index_header + 12 > end:
             skipped += 1
             continue
