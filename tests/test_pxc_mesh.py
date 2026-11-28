@@ -29,6 +29,13 @@ class MeshTests(unittest.TestCase):
         obj = to_obj(meshes)
         self.assertIn('f 4 5 6\n', obj)
 
+    def test_prefixed_format_and_original_offset(self):
+        raw = b'\x17\x39\x7e\xb1\x00\x00\x01\x00' + pxc()
+        meshes, skipped = meshes_from_pxc(raw, with_offsets=True)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(meshes[0][2], 16)
+        self.assertEqual(meshes[0][1], (0, 1, 2))
+
     def test_invalid_or_unsupported(self):
         with self.assertRaises(ValueError): meshes_from_pxc(b'bad')
         self.assertEqual(meshes_from_pxc(pxc(fmt=0xffffffff))[0], [])
