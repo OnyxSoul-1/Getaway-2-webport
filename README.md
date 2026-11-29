@@ -129,8 +129,11 @@ momentum; hard impacts shake the camera and reduce vehicle health, with simple
 body deformation, wheel wobble and engine smoke at low health. Wrecked vehicles
 can be restarted with Reset. Wheels, body tilt, skid marks, smoke, and sparks
 are prototype animations; separate detachable panels have not been recovered.
-Camera zoom supports an airborne height if supplied, but there is no jump
-simulation or landing effects.
+The prototype samples the surface around the car for slope pitch and bank,
+uses gravity and reduced air steering when leaving a crest or ledge, and adds
+suspension movement, a ground shadow, dust, camera shake and damage on hard landings. These are
+approximate arcade mechanics, not the original physics, and unsuitable or
+missing scene geometry can still make ramps and terrain behave incorrectly.
 
 The map selector includes SmallTown and three partial scene exports from the APK
 patch: Gamble (13 supported meshes, none skipped), Miami (36 supported, none
@@ -141,9 +144,11 @@ reconstructed faithfully. Regenerate these with
 `python3 -m tools.export_patch_maps /path/to/game.apk game/assets/maps`.
 
 The prototype repeats the selected mesh in a moving 3×3 chunk grid,
-with plain asphalt connector strips filling gaps between copies and a lower
-fallback surface underneath geometry. Collisions and
-ground queries repeat with the geometry. This is not the original procedural
+with plain asphalt connector strips filling gaps between copies. Completely
+empty spatial cells get neutral placeholder fields; a safety surface and a
+zero-height ground approximation remain in other missing areas. These fillers
+are not original scenery, can still appear empty, and do not restore the
+original map layout. Collisions and ground queries repeat with the geometry. This is not the original procedural
 world: road layouts at chunk edges do not necessarily line up, and the
 additional regions are incomplete experiments. There is no traffic, breakable objects,
 police, missions, progress save system, or unlocks. Ground following and tile
