@@ -12,10 +12,10 @@ function updateMode(){document.querySelector('.frame').classList.toggle('touch-e
 updateMode();
 function refreshBindings(){for(const action of Object.keys(bindings))document.querySelector('#bind-'+action).value=bindings[action][0];}
 refreshBindings();
-let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0;
+let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0, fallbackLevel=-2;
 const palettes={map:null,car:null};
 const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0,health:100,wrecked:false,bounce:0,bounceVelocity:0,damageCooldown:0};
-let camera=ChaseCamera.reset(car), roster=[], carRequest=0, mapRequest=0, spawn={x:-48,z:-45}, itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
+let camera=ChaseCamera.reset(car), roster=[], carRequest=0, mapRequest=0, spawn={x:-48,z:-45}, spawnHints=[[-48,-45]], itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
 const bodyPalette={'50sCruiser':[123/255,202/255,1], '90sSedan':[31/255,81/255,100/255], Ambulance:[1,1,1],AmericanTruck:[243/255,139/255,36/255],Beamer:[188/255,188/255,188/255],Bigwing:[232/255,162/255,239/255],Taxi:[231/255,182/255,1/255]};
 const paintColors={red:[1,.12,.10],yellow:[1,.78,.06],blue:[.04,.55,1],police:[.92,.94,.96]};
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
@@ -59,19 +59,20 @@ function ground(x,z,reference){
  if(!chunkGrid)return groundLocal(x,z,reference);
  let best=null,dist=Infinity;
  for(const tile of ChunkGrid.candidates(chunkGrid,x,z)){const h=groundLocal(x-tile.ox,z-tile.oz,reference);if(h!==null&&Math.abs(h-reference)<dist){best=h;dist=Math.abs(h-reference);}}
- // The connector asphalt between recovered chunks is flat at zero height.
- return best===null?0:best;
+ // Recovered geometry may extend below zero (e.g. water). A lower fallback
+ // inside the tile must not cover it; only connector strips sit at zero.
+ return best===null?(ChunkGrid.candidates(chunkGrid,x,z).length?fallbackLevel:0):best;
 }
 function parseGeometry(buffer){
  if(buffer.byteLength<12||buffer.byteLength>80*1024*1024)throw Error('Geometry file size is invalid.');const d=new DataView(buffer);const magic=d.getUint32(0,true), hasUv=magic===0x324d3247;if(magic!==0x504d3247&&!hasUv)throw Error('Not a G2 geometry file.');let n=d.getUint32(4,true),m=d.getUint32(8,true),indexOffset=12+n*(hasUv?20:12);if(!n||n>2000000||!m||m>6000000||m%3||indexOffset+m*4!==buffer.byteLength)throw Error('Geometry is invalid.');
  let vertices=new Float32Array(n*3),indices=new Uint32Array(m),uvs=hasUv?new Float32Array(n*2):null;for(let i=0;i<vertices.length;i++){vertices[i]=d.getFloat32(12+i*4,true);if(!Number.isFinite(vertices[i])||Math.abs(vertices[i])>1e7)throw Error('Geometry coordinates are invalid.');}if(uvs)for(let i=0;i<uvs.length;i++){uvs[i]=d.getFloat32(12+n*12+i*4,true);if(!Number.isFinite(uvs[i])||Math.abs(uvs[i])>1e7)throw Error('Texture coordinates are invalid.');}for(let i=0;i<m;i++){indices[i]=d.getUint32(indexOffset+i*4,true);if(indices[i]>=n)throw Error('Geometry index is invalid.');}
  return {vertices,indices,uvs};
 }
-function upload(buffer){
+function upload(buffer,hints=[[-48,-45]]){
  const {vertices,indices,uvs}=parseGeometry(buffer), m=indices.length;
  let vao=gl.createVertexArray();gl.bindVertexArray(vao);let vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);
  let uvb=null;if(uvs){uvb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvb);gl.bufferData(gl.ARRAY_BUFFER,uvs,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
- let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();chunkGrid=ChunkGrid.create(vertices);walls={base:DrivingPhysics.createWalls(vertices,indices),grid:chunkGrid,gridApi:ChunkGrid};buildSeams();chooseSpawn();reset();
+ let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;fallbackLevel=-2;for(let i=1;i<vertices.length;i+=3)fallbackLevel=Math.min(fallbackLevel,vertices[i]-.25);buildCells();chunkGrid=ChunkGrid.create(vertices);walls={base:DrivingPhysics.createWalls(vertices,indices),grid:chunkGrid,gridApi:ChunkGrid};buildSeams();spawnHints=hints;chooseSpawn();reset();
  if(mapDownloadUrl) URL.revokeObjectURL(mapDownloadUrl);
  mapDownloadUrl=URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
  const save=document.querySelector('#save-map');save.href=mapDownloadUrl;save.hidden=false;overlay.hidden=true;
@@ -83,7 +84,7 @@ function chooseSpawn(){
   const candidate={...car,x,z,y,angle:0};
   return !DrivingPhysics.carBlocked(walls,candidate,x,z) && !DrivingPhysics.carBlocked(walls,candidate,x,z-4);
  }
- if(clear(-48,-45)){spawn={x:-48,z:-45};return;}
+ for(const [x,z] of spawnHints)if(clear(x,z)){spawn={x,z};return;}
  // Cap the search for malformed or enormous custom maps.
  const stepX=Math.max(8,(chunkGrid.maxX-chunkGrid.minX)/60),stepZ=Math.max(8,(chunkGrid.maxZ-chunkGrid.minZ)/60);
  for(let z=chunkGrid.minZ+6;z<chunkGrid.maxZ-6;z+=stepZ)
@@ -94,7 +95,11 @@ function chooseSpawn(){
 function buildSeams(){
  const g=chunkGrid, floor=[], lines=[];
  function quad(out,x0,z0,x1,z1,y){out.push(x0,y,z0,x1,y,z0,x1,y,z1,x0,y,z0,x1,y,z1,x0,y,z1);}
- quad(floor,g.minX,g.minZ,g.minX+g.width,g.minZ+g.depth,-.12);
+ // Keep the fallback beneath below-zero map geometry, rather than hiding it.
+ quad(floor,g.minX,g.minZ,g.maxX,g.maxZ,fallbackLevel-.12);
+ // Only the artificial connector strips are at road height.
+ quad(floor,g.maxX,g.minZ,g.minX+g.width,g.minZ+g.depth,-.12);
+ quad(floor,g.minX,g.maxZ,g.maxX,g.minZ+g.depth,-.12);
  // Dashed center lines on the two connector streets; the base is a single
  // continuous surface beneath both recovered terrain and the seam.
  const x=g.maxX+ChunkGrid.SEAM/2,z=g.maxZ+ChunkGrid.SEAM/2;
@@ -243,7 +248,7 @@ document.querySelector('#profile').addEventListener('change',e=>e.target.blur())
 document.querySelector('#map-select').addEventListener('change',async e=>{
  const value=e.target.value,id=++mapRequest;input.clear();e.target.blur();
  overlay.hidden=false;message.textContent='Loading map…';detail.textContent='Preparing experimental geometry.';
- try{const path=value==='smalltown'?'assets/smalltown.g2map':'assets/maps/'+value+'.g2map';const response=await fetch(path);if(!response.ok)throw Error('Map unavailable');const buffer=await response.arrayBuffer();if(id!==mapRequest)return;upload(buffer);document.querySelector('#map-name').textContent=e.target.selectedOptions[0].textContent.toUpperCase();}
+ try{const path=value==='smalltown'?'assets/smalltown.g2map':'assets/maps/'+value+'.g2map';const response=await fetch(path);if(!response.ok)throw Error('Map unavailable');const buffer=await response.arrayBuffer();if(id!==mapRequest)return;const hints=value==='Gamble'?[[10,10],[40,15]]:value==='SmallTown_B'?[[10,10],[-48,-45]]:[[-48,-45]];upload(buffer,hints);document.querySelector('#map-name').textContent=e.target.selectedOptions[0].textContent.toUpperCase();}
  catch(err){if(id===mapRequest)fail(err.message);}
 });
 document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;++mapRequest;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer());document.querySelector('#map-name').textContent='CUSTOM MAP'}catch(err){fail(err.message)}e.target.value=''});

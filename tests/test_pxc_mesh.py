@@ -62,6 +62,25 @@ class MeshTests(unittest.TestCase):
         original[index:index + 4] = struct.pack('<I', 0xdeadbeef)
         self.assertEqual(meshes_from_pxc(bytes(original))[0], [])
 
+    def test_draw_groups_select_vertex_streams_and_32bit_indices(self):
+        header = bytearray(52)
+        struct.pack_into('<IIII', header, 32, 2, 1, 0x2141, 3)
+        first = b''.join(struct.pack('<fff', x, 0, 0) + bytes(16) for x in (0, 1, 2))
+        second = b''.join(struct.pack('<fff', x, 1, 0) + bytes(8) + struct.pack('<ff', .25, .75) + bytes(8) for x in (10, 11, 12))
+        indices = struct.pack('<III6I', 6, 6, 0x10000, 0, 1, 2, 0, 1, 2)
+        groups = struct.pack('<I', 2) + struct.pack('<8I', 5, 0, 3, 0, 0, 0, 0, 2) + struct.pack('<8I', 5, 1, 3, 3, 1, 0, 0, 2) + bytes(4)
+        body = bytes(header) + first + struct.pack('<III', 0xa141, 3, 0x10005) + second + indices + b'GaRM' + bytes(4) + groups
+        data = b'M<+\x1a\x45\0\x01\0MESH' + struct.pack('<I', len(body)) + body
+        meshes, skipped = meshes_from_pxc(data, with_uv=True)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(meshes[0][1], (0, 1, 2, 3, 4, 5))
+        self.assertEqual(meshes[0][0][3], (10, 1, 0))
+        self.assertEqual(meshes[0][2][3], (.25, .75))
+        malformed = bytearray(data)
+        # Second draw range has an invalid stream index.
+        struct.pack_into('<I', malformed, len(data) - 4 - 32 + 16, 2)
+        self.assertEqual(meshes_from_pxc(bytes(malformed), with_uv=True)[0], [])
+
     def test_invalid_or_unsupported(self):
         with self.assertRaises(ValueError): meshes_from_pxc(b'bad')
         self.assertEqual(meshes_from_pxc(pxc(fmt=0xffffffff))[0], [])
