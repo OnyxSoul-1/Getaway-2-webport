@@ -13,18 +13,33 @@ assert.equal(physics.wallAt(walls,0,0,5), false, 'low pieces do not stop the car
 let car={x:0,y:0,z:0,angle:0,speed:30,vx:0,vz:-30};
 assert(physics.move(car,0.3,walls)>10,'fast movement hits rather than tunnels');
 assert(car.z > -5 && car.speed === 0,'solid head-on impact stops car');
+let trapped={x:0,y:0,z:-4,angle:0,speed:0,vx:0,vz:0,roll:0,blocked:0,backing:0};
+let didBack=false;
+for(let i=0;i<100;i++){physics.step(trapped,0,.05,physics.profiles.medium,walls);if(trapped.vz>0.1)didBack=true;}
+assert(didBack,'automatic driving backs away from a head-on wall');
 let sliding={x:0,y:0,z:-4,angle:0,speed:0,vx:10,vz:-10};
 physics.move(sliding,0.2,walls);
 assert(sliding.x > 0 && sliding.vx > 0,'glancing impacts preserve tangential momentum');
 const front=physics.modelVertex({x:0,y:0,z:0,angle:0},0,0,1);
 assert(front[2]<0,'front points forward');
-let driver={x:0,y:0,z:0,angle:0,speed:0,vx:0,vz:0};
-for(let i=0;i<200;i++)physics.drive(driver,0,.05);
-assert(driver.speed>=33.9&&driver.speed<=34.1,'car automatically accelerates to cruising speed');
-const vz=driver.vz;physics.drive(driver,1,.05);
-assert(driver.angle>0 && driver.vz<0 && vz<0,'turning retains forward momentum');
-for(let i=0;i<60;i++)physics.drive(driver,1,.05);
-assert(driver.speed>20 && Number.isFinite(driver.speed),'sustained turning remains controlled');
+for (const [name, profile] of Object.entries(physics.profiles)) {
+  let driver={x:0,y:0,z:0,angle:0,speed:0,vx:0,vz:0,roll:0};
+  for(let i=0;i<200;i++)physics.drive(driver,0,.05,profile);
+  assert(Math.abs(driver.speed*3.6-profile.maxKmh)<1e-7, `${name} reaches its exact speed tier`);
+  physics.drive(driver,1,.05,profile);
+  assert(driver.angle>0 && driver.vz<0 && driver.vx<0, 'turning retains forward momentum');
+  assert(driver.roll<0, 'body leans while steering');
+  const forward=[-Math.sin(driver.angle),-Math.cos(driver.angle)];
+  assert(Math.abs(driver.vx*forward[1]-driver.vz*forward[0])>0.01, 'movement direction lags facing angle');
+  for(let i=0;i<60;i++) {
+    physics.drive(driver,1,.05,profile);
+    assert(driver.speed*3.6<=profile.maxKmh+1e-8, 'speed cap applies during drifts');
+  }
+  assert(driver.speed>10 && Number.isFinite(driver.speed),'sustained turning remains controlled');
+}
+const tilted=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:.1},1,1,0);
+const level=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:0},1,1,0);
+assert(tilted[1]>level[1], 'roll affects the rendered car body');
 const c=camera.reset({x:0,y:0,z:0});
 let target={x:10,y:0,z:0,vx:30,vz:0,airborne:0};
 camera.update(c,target,.05);
