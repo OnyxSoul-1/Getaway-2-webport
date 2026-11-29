@@ -22,10 +22,10 @@
       const length = Math.hypot(nx, ny, nz);
       const minY = Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
       const maxY = Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
-      // Road/paint/curb side faces often have vertical normals but only a few
-      // centimetres of height; exclude them as well as horizontal surfaces.
+      // Exclude almost-flat faces and very thin vertical edges. Low curbs
+      // are ignored later by clipping to the car’s height above ground.
       // Without scene object metadata this cannot identify every small prop.
-      if (length < 1e-6 || Math.abs(ny) / length > 0.3 || maxY - minY < 0.3) continue;
+      if (length < 1e-6 || Math.abs(ny) / length > 0.3 || maxY - minY < 0.06) continue;
       const x0 = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / CELL);
       const x1 = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / CELL);
       const z0 = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / CELL);
@@ -40,11 +40,11 @@
     return {vertices, indices, cells};
   }
 
-  function wallAt(walls, x, y, z, radius = RADIUS) {
+  function wallAt(walls, x, y, z, radius = RADIUS, height = 1.35) {
     if (!walls) return false;
     if (walls.grid) {
       for (const tile of walls.gridApi.candidates(walls.grid,x,z,radius))
-        if (wallAt(walls.base,x-tile.ox,y,z-tile.oz,radius)) return true;
+        if (wallAt(walls.base,x-tile.ox,y,z-tile.oz,radius,height)) return true;
       return false;
     }
     const {vertices, indices, cells} = walls;
@@ -59,14 +59,14 @@
       // Clip each triangle to the car's height range then test its projected
       // polygon. This catches fence rails between the old single-height slice.
       let poly = points.map(p=>[vertices[p],vertices[p+1],vertices[p+2]]);
-      for (const [height,keepAbove] of [[y+0.4,true],[y+1.35,false]]) {
+      for (const [clipHeight,keepAbove] of [[y+0.2,true],[y+height,false]]) {
         const out=[];
         for(let j=0;j<poly.length;j++){
           const a=poly[j], b=poly[(j+1)%poly.length];
-          const insideA=keepAbove ? a[1]>=height : a[1]<=height;
-          const insideB=keepAbove ? b[1]>=height : b[1]<=height;
+          const insideA=keepAbove ? a[1]>=clipHeight : a[1]<=clipHeight;
+          const insideB=keepAbove ? b[1]>=clipHeight : b[1]<=clipHeight;
           if(insideA) out.push(a);
-          if(insideA!==insideB){const t=(height-a[1])/(b[1]-a[1]);out.push([a[0]+t*(b[0]-a[0]),height,a[2]+t*(b[2]-a[2])]);}
+          if(insideA!==insideB){const t=(clipHeight-a[1])/(b[1]-a[1]);out.push([a[0]+t*(b[0]-a[0]),clipHeight,a[2]+t*(b[2]-a[2])]);}
         }
         poly=out;if(!poly.length)break;
       }
@@ -114,11 +114,22 @@
     car.pitch = (car.pitch || 0) + (pitch-(car.pitch || 0))*(1-Math.exp(-6*dt));
   }
 
-  // Three overlapping circles approximate the car's length, rather than
-  // allowing its nose and tail to pass through obstacles before the center.
+  // Cover the actual model footprint with overlapping circles. A small
+  // conservative margin prevents corners or long truck noses crossing a wall.
   function carBlocked(walls, car, x, z) {
+    if (!walls) return false;
+    const f = car.footprint || {minX:-.8,maxX:.8,minZ:-1.6,maxZ:1.6,height:1.35};
+    const nx=Math.max(1,Math.ceil((f.maxX-f.minX)/.75));
+    const nz=Math.max(1,Math.ceil((f.maxZ-f.minZ)/.75));
+    const dx=(f.maxX-f.minX)/nx, dz=(f.maxZ-f.minZ)/nz;
+    const radius=Math.hypot(dx,dz)/2+.06;
     const fx=-Math.sin(car.angle), fz=-Math.cos(car.angle);
-    return [-1.2,0,1.2].some(d=>wallAt(walls,x+fx*d,car.y,z+fz*d,0.8));
+    const rx=-Math.cos(car.angle), rz=Math.sin(car.angle);
+    for(let i=0;i<nx;i++) for(let j=0;j<nz;j++) {
+      const lateral=f.minX+(i+.5)*dx, forward=f.minZ+(j+.5)*dz;
+      if(wallAt(walls,x+rx*lateral+fx*forward,car.y,z+rz*lateral+fz*forward,radius,f.height))return true;
+    }
+    return false;
   }
 
   // Substeps prevent tunneling. Obstacles remain solid; a glancing hit keeps
@@ -139,8 +150,6 @@
     return impact;
   }
 
-  // Automatic driving needs an escape from a dead-on wall even though there
-  // is no reverse control: back off briefly, then resume forward acceleration.
   function applyImpact(car, impact, profile) {
     if(car.health===undefined)car.health=100;
     if(impact>4 && !(car.damageCooldown>0)) {
@@ -158,18 +167,12 @@
   }
   function step(car, steer, dt, profile = profiles.medium, walls, input = {}) {
     if(car.wrecked){car.vx=car.vz=car.speed=0;suspension(car,dt);return 0;}
-    const backing = !!input.reverse || (!input.brake && (car.backing || 0) > 0);
+    const backing = !!input.reverse;
     const previousAngle = car.angle;
     drive(car, steer, dt, profile, backing, !!input.brake);
     if (carBlocked(walls, car, car.x, car.z)) car.angle = previousAngle;
     const impact = move(car, dt, walls);
     applyImpact(car,impact,profile);suspension(car,dt);
-    if (input.brake || input.reverse) { car.backing = 0; car.blocked = 0; }
-    else if (backing) { car.backing = Math.max(0, car.backing - dt); car.blocked = 0; }
-    else if (impact > 0 && car.speed < 1.5) {
-      car.blocked = (car.blocked || 0) + dt;
-      if (car.blocked > 0.7) { car.backing = 0.9; car.blocked = 0; }
-    } else car.blocked = 0;
     return impact;
   }
 
@@ -185,7 +188,7 @@
     return [car.x + tiltedX * c + z * s, car.y + (car.bounce || 0) + tiltedY, car.z - tiltedX * s + z * c];
   }
 
-  const api = {profiles, createWalls, wallAt, drive, move, applyImpact, suspension, step, modelVertex};
+  const api = {profiles, createWalls, wallAt, carBlocked, drive, move, applyImpact, suspension, step, modelVertex};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrivingPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

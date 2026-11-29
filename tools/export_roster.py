@@ -14,7 +14,10 @@ from .pxc_mesh import meshes_from_pxc
 ROSTER = [('50sCruiser','50s Cruiser','medium'), ('90sSedan','90s Sedan','medium'),
           ('Ambulance','Ambulance','slow'), ('AmericanTruck','American Truck','slow'),
           ('Beamer','Beamer','fast'), ('Bigwing','Bigwing','fast'),
-          ('Taxi','Taxi','medium')]
+          ('Taxi','Taxi','medium'), ('Muscle','Muscle','fast'), ('RallyMaster','Rally Master','fast'),
+          ('HotRod','Hot Rod','fast'), ('MonsterTruck','Monster Truck','slow'),
+          ('Hippie_Van','Hippie Van','medium'), ('Sportcar','Sport Car','fast'),
+          ('Pickup_Old','Old Pickup','slow'), ('Limousine','Limousine','slow')]
 
 def parts_for(data):
     meshes, _ = meshes_from_pxc(data, with_offsets=True, with_uv=True)

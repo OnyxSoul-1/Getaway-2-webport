@@ -98,19 +98,20 @@ primary keys. Space, W, up, and the touch item button report that no item is
 available; power-ups are not implemented. Settings are stored locally when
 browser storage is available.
 
-The selector offers seven experimentally recovered vehicles; each defaults to
+The selector offers 15 experimentally recovered vehicles; each defaults to
 an approximate heavy, balanced, or sport handling profile. Engine force and
 drag determine the cruising pace rather than a fixed speed cap. Profiles can
 also be selected separately. In Controls, choose experimental paint colors or a
-police-style paint and flashing roof lights. These assignments and effects are
+police-style paint and flashing roof lights (body recoloring is currently supported
+only for the original seven cars). These assignments and effects are
 not recovered game stats or liveries, and this is not the full original roster.
-After a prolonged head-on obstruction, the car automatically backs up briefly.
+The car does not back away automatically when blocked; reverse is manual.
 Reset returns to the starting position. **Save map** and **Load map** are optional. Files chosen in the browser are not uploaded to a server. When
 served locally, no online game service is needed. Reproducing the files in
 `.cache/research` is optional research and does not change the bundled assets.
 
 This is a geometry and input experiment, **not the original game**. Body and
-wheel geometry for seven cars has been recovered; their handling is a placeholder
+wheel geometry for 15 cars has been recovered; their handling is a placeholder
 and appearance and transforms are not fully verified. New
 exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
@@ -120,7 +121,7 @@ in flat colors. The elevated perspective chase camera smoothly rotates behind
 the vehicle, with damped tracking, look-ahead and speed-based zoom. A stencil-
 and depth-tested cyan silhouette appears behind
 higher scenery, not flat ground. Prototype collisions are inferred from
-near-vertical triangles; low curb and road-marking edges are excluded. They are
+near-vertical triangles and a conservative model-sized footprint; low curb and road-marking edges are excluded. They are
 approximate, can miss or misidentify obstacles, and are not the original
 collision or damage system. The flattened map lacks the metadata needed to
 distinguish breakable props from solid walls. Glancing collisions retain
@@ -131,11 +132,17 @@ are prototype animations; separate detachable panels have not been recovered.
 Camera zoom supports an airborne height if supplied, but there is no jump
 simulation or landing effects.
 
-The prototype repeats the recovered SmallTown mesh in a moving 3×3 chunk grid,
+The map selector includes SmallTown and three partial scene exports from the APK
+patch: Gamble (5 supported meshes, 8 skipped), Miami (10 supported, 26 skipped),
+and SmallTown B (33 supported, 11 skipped). Their missing geometry, palettes and
+spawn points have not been reconstructed faithfully. Regenerate these with
+`python3 -m tools.export_patch_maps /path/to/game.apk game/assets/maps`.
+
+The prototype repeats the selected mesh in a moving 3×3 chunk grid,
 with plain asphalt connector strips filling gaps between copies. Collisions and
 ground queries repeat with the geometry. This is not the original procedural
-world: road layouts at chunk edges do not necessarily line up, and no other
-regions have been reconstructed. There is no traffic, breakable objects,
+world: road layouts at chunk edges do not necessarily line up, and the
+additional regions are incomplete experiments. There is no traffic, breakable objects,
 police, missions, progress save system, or unlocks. Ground following and tile
 transforms are approximations, and some scene data may be missing. There is no
 offline install or service worker;
