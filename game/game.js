@@ -3,19 +3,27 @@ const canvas=document.querySelector('#world'), gl=canvas.getContext('webgl2',{an
 const overlay=document.querySelector('#overlay'), message=document.querySelector('#message'), detail=document.querySelector('#detail');
 const keys={forward:false,reverse:false,left:false,right:false};
 let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null;
+const palettes={map:null,car:null};
 const car={x:-32,y:0,z:-32,angle:0,speed:0};
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
 function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function initGL(){
  const p=gl.createProgram();gl.attachShader(p,shader(gl.VERTEX_SHADER,`#version 300 es
- in vec3 position; uniform mat4 viewProjection; out vec3 worldPosition;
- void main(){worldPosition=position; gl_Position=viewProjection*vec4(position,1.0);}`));
+ in vec3 position; in vec2 texcoord; uniform mat4 viewProjection; out vec3 worldPosition; out vec2 uv;
+ void main(){worldPosition=position;uv=texcoord;gl_Position=viewProjection*vec4(position,1.0);}`));
  gl.attachShader(p,shader(gl.FRAGMENT_SHADER,`#version 300 es
- precision highp float; in vec3 worldPosition; uniform vec3 baseColor; out vec4 color;
- void main(){vec3 n=normalize(cross(dFdx(worldPosition),dFdy(worldPosition)));float light=.53+.47*abs(dot(n,normalize(vec3(.35,.85,.4))));color=vec4(baseColor*light,1.);}`));
- gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);return {program:p,position:gl.getAttribLocation(p,'position'),vp:gl.getUniformLocation(p,'viewProjection'),color:gl.getUniformLocation(p,'baseColor')};
+ precision highp float; in vec3 worldPosition; in vec2 uv; uniform vec3 baseColor; uniform bool usePalette; uniform sampler2D palette; out vec4 color;
+ void main(){vec3 n=normalize(cross(dFdx(worldPosition),dFdy(worldPosition)));float light=.53+.47*abs(dot(n,normalize(vec3(.35,.85,.4))));vec3 albedo=usePalette?texture(palette,uv).rgb:baseColor;color=vec4(albedo*light,1.);}`));
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);return {program:p,position:gl.getAttribLocation(p,'position'),uv:gl.getAttribLocation(p,'texcoord'),vp:gl.getUniformLocation(p,'viewProjection'),color:gl.getUniformLocation(p,'baseColor'),usePalette:gl.getUniformLocation(p,'usePalette'),palette:gl.getUniformLocation(p,'palette')};
 }
 let program;
+function usePalette(texture, hasUv){
+ const active=!!texture&&!!hasUv;gl.uniform1i(program.usePalette,active?1:0);
+ if(active){gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.uniform1i(program.palette,0);}
+}
+function loadPalette(url,key){
+ const img=new Image();img.onload=()=>{const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);palettes[key]=texture;};img.src=url;
+}
 function vecNorm(a){const l=Math.hypot(...a)||1;return a.map(x=>x/l)}
 function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 function matrix(){
@@ -33,13 +41,15 @@ function ground(x,z,reference){let list=cells.get(Math.floor(x/16)+','+Math.floo
  return best;
 }
 function parseGeometry(buffer){
- if(buffer.byteLength<12||buffer.byteLength>80*1024*1024)throw Error('Geometry file size is invalid.');const d=new DataView(buffer);if(d.getUint32(0,true)!==0x504d3247)throw Error('Not a G2 geometry file.');let n=d.getUint32(4,true),m=d.getUint32(8,true);if(!n||n>2000000||!m||m>6000000||m%3||12+n*12+m*4!==buffer.byteLength)throw Error('Geometry is invalid.');
- let vertices=new Float32Array(n*3),indices=new Uint32Array(m);for(let i=0;i<vertices.length;i++){vertices[i]=d.getFloat32(12+i*4,true);if(!Number.isFinite(vertices[i])||Math.abs(vertices[i])>1e7)throw Error('Geometry coordinates are invalid.');}for(let i=0;i<m;i++){indices[i]=d.getUint32(12+n*12+i*4,true);if(indices[i]>=n)throw Error('Geometry index is invalid.');}
- return {vertices,indices};
+ if(buffer.byteLength<12||buffer.byteLength>80*1024*1024)throw Error('Geometry file size is invalid.');const d=new DataView(buffer);const magic=d.getUint32(0,true), hasUv=magic===0x324d3247;if(magic!==0x504d3247&&!hasUv)throw Error('Not a G2 geometry file.');let n=d.getUint32(4,true),m=d.getUint32(8,true),indexOffset=12+n*(hasUv?20:12);if(!n||n>2000000||!m||m>6000000||m%3||indexOffset+m*4!==buffer.byteLength)throw Error('Geometry is invalid.');
+ let vertices=new Float32Array(n*3),indices=new Uint32Array(m),uvs=hasUv?new Float32Array(n*2):null;for(let i=0;i<vertices.length;i++){vertices[i]=d.getFloat32(12+i*4,true);if(!Number.isFinite(vertices[i])||Math.abs(vertices[i])>1e7)throw Error('Geometry coordinates are invalid.');}if(uvs)for(let i=0;i<uvs.length;i++){uvs[i]=d.getFloat32(12+n*12+i*4,true);if(!Number.isFinite(uvs[i])||Math.abs(uvs[i])>1e7)throw Error('Texture coordinates are invalid.');}for(let i=0;i<m;i++){indices[i]=d.getUint32(indexOffset+i*4,true);if(indices[i]>=n)throw Error('Geometry index is invalid.');}
+ return {vertices,indices,uvs};
 }
 function upload(buffer){
- const {vertices,indices}=parseGeometry(buffer), m=indices.length;
- let vao=gl.createVertexArray();gl.bindVertexArray(vao);let vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib)}terrain={vao,vb,ib};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();reset();
+ const {vertices,indices,uvs}=parseGeometry(buffer), m=indices.length;
+ let vao=gl.createVertexArray();gl.bindVertexArray(vao);let vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);
+ let uvb=null;if(uvs){uvb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvb);gl.bufferData(gl.ARRAY_BUFFER,uvs,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
+ let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();reset();
  if(mapDownloadUrl) URL.revokeObjectURL(mapDownloadUrl);
  mapDownloadUrl=URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
  const save=document.querySelector('#save-map');save.href=mapDownloadUrl;save.hidden=false;overlay.hidden=true;
@@ -52,11 +62,13 @@ function renderCar(){
  const v=new Float32Array(source ? source.length : carShape.length*3);
  for(let i=0;i<v.length;i+=3){const x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];v[i]=car.x+x*c+z*s;v[i+1]=car.y+y;v[i+2]=car.z-x*s+z*c;}
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,carBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.uniform3f(program.color,.94,.27,.13);
+ if(carGeometry?.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
+ usePalette(palettes.car,carGeometry?.uvs);
  if(carGeometry){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.drawElements(gl.TRIANGLES,carGeometry.indices.length,gl.UNSIGNED_INT,0);}else gl.drawArrays(gl.TRIANGLES,0,v.length/3);
 }
-let carBuffer, carIndexBuffer;
+let carBuffer, carIndexBuffer, carUvBuffer;
 function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.05):0;previous=ms;let w=Math.round(canvas.clientWidth*Math.min(devicePixelRatio||1,2)),h=Math.round(canvas.clientHeight*Math.min(devicePixelRatio||1,2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}gl.viewport(0,0,w,h);gl.clearColor(.32,.48,.39,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- if(terrain){let accel=(keys.forward?1:0)-(keys.reverse?1:0);car.speed+=accel*12*dt;car.speed*=Math.exp(-1.2*dt);car.speed=Math.max(-7,Math.min(18,car.speed));car.angle+=((keys.left?1:0)-(keys.right?1:0))*Math.min(Math.abs(car.speed)/5,1.2)*dt*(car.speed<0?-1:1);car.x-=Math.sin(car.angle)*car.speed*dt;car.z-=Math.cos(car.angle)*car.speed*dt;let y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;gl.uniformMatrix4fv(program.vp,false,matrix());gl.bindVertexArray(terrain.vao);gl.uniform3f(program.color,.66,.73,.52);gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);renderCar();document.querySelector('#speed').textContent=Math.round(Math.abs(car.speed)*3.6);document.querySelector('#location').textContent=`${Math.round(car.x)}, ${Math.round(car.z)}`;}
+ if(terrain){let accel=(keys.forward?1:0)-(keys.reverse?1:0);car.speed+=accel*12*dt;car.speed*=Math.exp(-1.2*dt);car.speed=Math.max(-7,Math.min(18,car.speed));car.angle+=((keys.left?1:0)-(keys.right?1:0))*Math.min(Math.abs(car.speed)/5,1.2)*dt*(car.speed<0?-1:1);car.x-=Math.sin(car.angle)*car.speed*dt;car.z-=Math.cos(car.angle)*car.speed*dt;let y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;gl.uniformMatrix4fv(program.vp,false,matrix());gl.bindVertexArray(terrain.vao);gl.uniform3f(program.color,.66,.73,.52);usePalette(palettes.map,terrain.uvb);gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);renderCar();document.querySelector('#speed').textContent=Math.round(Math.abs(car.speed)*3.6);document.querySelector('#location').textContent=`${Math.round(car.x)}, ${Math.round(car.z)}`;}
  requestAnimationFrame(frame);
 }
 const keyMap={w:'forward',ArrowUp:'forward',s:'reverse',ArrowDown:'reverse',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};
@@ -64,8 +76,9 @@ window.addEventListener('keydown',e=>{let k=keyMap[e.key]||keyMap[e.key.toLowerC
 document.querySelectorAll('[data-key]').forEach(button=>{button.addEventListener('pointerdown',e=>{keys[button.dataset.key]=true;button.setPointerCapture(e.pointerId);e.preventDefault()});for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>keys[button.dataset.key]=false)});
 document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer())}catch(err){fail(err.message)}e.target.value=''});
 if(!gl)fail('WebGL 2 is required. Please try a compatible browser.');else try{
- program=initGL();carBuffer=gl.createBuffer();carIndexBuffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);requestAnimationFrame(frame);
- fetch('../.cache/research/smalltown.g2map').then(r=>{if(!r.ok)throw Error('No local map was found. Choose a previously saved .g2map file, or export one using README.md.');return r.arrayBuffer()}).then(upload).catch(e=>fail(e.message));
- // Optional locally generated asset; the box car remains if it is absent.
- fetch('../.cache/research/car.g2map').then(r=>{if(!r.ok)throw Error('Car export absent');return r.arrayBuffer()}).then(data=>{const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);carGeometry=model;document.querySelector('#car-status').textContent='Experimental untextured recovered car geometry';}).catch(()=>{});
+ program=initGL();carBuffer=gl.createBuffer();carIndexBuffer=gl.createBuffer();carUvBuffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);requestAnimationFrame(frame);
+ loadPalette('assets/palette-city.png','map');loadPalette('assets/palette-car.png','car');
+ fetch('assets/smalltown.g2map').then(r=>{if(!r.ok)throw Error('The included map could not be loaded. Refresh the page, or choose a previously saved .g2map file.');return r.arrayBuffer()}).then(upload).catch(e=>fail(e.message));
+ // The included car is optional; the box car remains if it cannot be loaded.
+ fetch('assets/car.g2map').then(r=>{if(!r.ok)throw Error('Car asset absent');return r.arrayBuffer()}).then(data=>{const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';}).catch(()=>{});
 }catch(e){fail(e.message)}

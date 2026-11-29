@@ -18,7 +18,9 @@ class MapTests(unittest.TestCase):
         self.assertEqual((used, skipped), (1, 0))
         self.assertEqual(struct.unpack_from('<II', raw, 4), (3, 3))
         self.assertEqual(struct.unpack_from('<fff', raw, 12), (9, 2, -5))
-        self.assertEqual(struct.unpack_from('<III', raw, 48), (0, 1, 2))
+        self.assertEqual(raw[:4], b'G2M2')
+        self.assertEqual(struct.unpack_from('<2f', raw, 48), (0, 0))
+        self.assertEqual(struct.unpack_from('<III', raw, 72), (0, 1, 2))
 
     def test_unknown_transform_and_footer_rejected(self):
         raw = scene((0, -1, 0, 1, 0, 0, 0, 0, 1))
