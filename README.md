@@ -46,6 +46,7 @@ python3 -m unittest discover -s tests -v
 node tests/smoke_game.cjs  # mocked WebGL, not a real-browser test
 node tests/physics.cjs
 node tests/map_collision.cjs
+node tests/chunks.cjs
 node tests/controls.cjs
 node tests/effects.cjs
 
@@ -81,20 +82,25 @@ exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
-in flat colors. The fixed-angle camera follows with lag, speed-based look-ahead and zoom. A
-cyan depth-tested silhouette shows the car through opaque geometry. Prototype
-wall collisions are inferred from visible near-vertical triangles, including
-low fence rails. They are approximate, can miss or misidentify obstacles, and
-are not the original collision or damage system; the flattened map lacks the
-metadata needed to distinguish breakable props from solid walls. Glancing
-collisions retain tangential momentum; hard impacts shake the camera. Wheels,
-body tilt, skid marks, smoke, and sparks are prototype animations. Camera zoom
-supports an airborne height if supplied, but there is no jump simulation.
-There is no traffic, breakable objects, police, missions, progress save system,
-or unlocks. SmallTown is a finite recovered map, not an endless chunk system;
-other regions and procedural road connections have not been reconstructed.
-Ground following and tile transforms are approximations, and some scene data
-may be missing. There is no offline install or service worker;
+in flat colors. The fixed-direction perspective camera follows with lag,
+look-ahead and zoom. A stencil- and depth-tested cyan silhouette appears behind
+higher scenery, not flat ground. Prototype collisions are inferred from
+near-vertical triangles; low curb and road-marking edges are excluded. They are
+approximate, can miss or misidentify obstacles, and are not the original
+collision or damage system. The flattened map lacks the metadata needed to
+distinguish breakable props from solid walls. Glancing collisions retain
+momentum; hard impacts shake the camera. Wheels, body tilt, skid marks, smoke,
+and sparks are prototype animations. Camera zoom supports an airborne height
+if supplied, but there is no jump simulation.
+
+The prototype repeats the recovered SmallTown mesh in a moving 3×3 chunk grid,
+with plain asphalt connector strips filling gaps between copies. Collisions and
+ground queries repeat with the geometry. This is not the original procedural
+world: road layouts at chunk edges do not necessarily line up, and no other
+regions have been reconstructed. There is no traffic, breakable objects,
+police, missions, progress save system, or unlocks. Ground following and tile
+transforms are approximations, and some scene data may be missing. There is no
+offline install or service worker;
 the included files must be served locally to run without internet.
 
 The BAR reader understands the index of the examined version 1 archives. It
