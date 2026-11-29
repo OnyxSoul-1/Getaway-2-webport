@@ -10,10 +10,10 @@
   <div class="map-label"><span class="status-dot"></span><div><strong>SMALLTOWN</strong><small>RECOVERED MAP · PROTOTYPE</small></div></div>
   <div class="research"><span id="car-status">Placeholder car</span><span>Approximate collisions · no police or missions yet</span><a href="../viewer/">MODEL LAB ↗</a></div>
   <div class="bottom">
-    <div class="hint"><strong>DRIVE</strong><span>W / ↑ Accelerate &nbsp; S / ↓ Brake / reverse &nbsp; A D / ← → Steer</span><small>POSITION <span id="location">—</span></small></div>
+    <div class="hint"><strong>DRIVE</strong><span>Automatic acceleration &nbsp; A D / ← → Steer</span><small>POSITION <span id="location">—</span></small></div>
     <div class="actions"><button id="reset" type="button">↺ RESET</button><a id="save-map" download="smalltown.g2map" hidden>↓ SAVE MAP</a><label for="mapfile">↑ LOAD MAP</label><input id="mapfile" type="file" accept=".g2map,application/octet-stream"></div>
   </div>
-  <div class="touch"><div class="touch-group"><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button></div><div class="touch-group"><button data-key="reverse" aria-label="Brake or reverse">▼</button><button data-key="forward" aria-label="Accelerate">▲</button></div></div>
+  <div class="touch"><div class="touch-group"><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button></div></div>
 </div>
 <div class="overlay" id="overlay"><div><div class="eyebrow">GETAWAY 2 / PORT RESEARCH</div><h2 id="message">Loading map…</h2><p id="detail">Preparing experimental geometry.</p><label for="mapfile" id="load-help" hidden>CHOOSE A MAP FILE</label></div></div>
-<script src="physics.js"></script><script src="game.js"></script></body></html>
+<script src="physics.js"></script><script src="camera.js"></script><script src="game.js"></script></body></html>
