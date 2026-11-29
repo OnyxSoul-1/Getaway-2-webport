@@ -1,0 +1,38 @@
+name: Preview checks
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+    inputs:
+      preview_url:
+        description: 'Optional HTTPS netlify.app preview URL to test instead of the local build'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install browser test dependencies
+        run: npm ci
+      - name: Run regression checks and stage preview
+        run: npm run build:preview
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+      - name: Test staged site or selected Netlify preview in Chromium
+        run: npm run test:browser
+        env:
+          PREVIEW_URL: ${{ inputs.preview_url }}

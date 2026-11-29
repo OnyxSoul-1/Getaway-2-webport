@@ -42,7 +42,7 @@ function loadPalette(url,key){
 function vecNorm(a){const l=Math.hypot(...a)||1;return a.map(x=>x/l)}
 function cross(a,b){return [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 function matrix(){
- const shake=ChaseCamera.offset(camera), target=[camera.x+shake[0],camera.y+shake[1],camera.z+shake[2]], eye=[target[0],target[1]+29.5*camera.zoom,target[2]+20.65*camera.zoom], z=vecNorm(eye.map((x,i)=>x-target[i])), x=vecNorm(cross([0,1,0],z)), y=cross(z,x);
+ const {target,eye}=ChaseCamera.pose(camera), z=vecNorm(eye.map((x,i)=>x-target[i])), x=vecNorm(cross([0,1,0],z)), y=cross(z,x);
  const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);const view=[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];
  const aspect=canvas.width/canvas.height, n=.1, f=500, focal=1/Math.tan(40*Math.PI/360);
  const proj=[focal/aspect,0,0,0,0,focal,0,0,0,0,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0];
@@ -177,7 +177,7 @@ function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=m
    car.wheelSpin=(car.wheelSpin+forward*step/.33)%(Math.PI*2);
    car.wheelSteer+=(steer*.48-car.wheelSteer)*(1-Math.exp(-9*step));
    const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3){const bump=Math.abs(y-car.y);if(bump>.12&&car.speed>3)car.bounceVelocity=Math.min(2,(car.bounceVelocity||0)+Math.min(bump*2,.6));car.y=y;}
-   ChaseCamera.update(camera,car,step,impact);DrivingEffects.update(effects,car,step,impact);
+   ChaseCamera.update(camera,car,step,impact);DrivingEffects.update(effects,car,step,impact,carGeometry?.rearPivots);
   }
   const visible=visibleChunks();
   gl.uniformMatrix4fv(program.vp,false,matrix());gl.uniform1i(program.xray,0);gl.uniform1i(program.occluder,0);gl.uniform1f(program.opacity,1);
@@ -228,8 +228,8 @@ document.querySelector('#profile').addEventListener('change',e=>e.target.blur())
 document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer())}catch(err){fail(err.message)}e.target.value=''});
 function setCar(data,parts){
  const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');
- model.vertexParts=new Array(model.vertices.length/3);model.roofY=0;
- for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');for(let i=part.start;i<part.start+part.count;i++){model.vertexParts[i]=part;if(part.name==='body')model.roofY=Math.max(model.roofY,model.vertices[i*3+1]);}}
+ model.vertexParts=new Array(model.vertices.length/3);model.roofY=0;model.rearPivots=[];
+ for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');if(part.name==='Wheel_RL'||part.name==='Wheel_RR')model.rearPivots.push(part.pivot);for(let i=part.start;i<part.start+part.count;i++){model.vertexParts[i]=part;if(part.name==='body')model.roofY=Math.max(model.roofY,model.vertices[i*3+1]);}}
  gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';
 }
 async function loadCar(item){

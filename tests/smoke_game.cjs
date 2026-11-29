@@ -57,9 +57,13 @@ setImmediate(()=>{
   assert.notEqual(viewBefore[11],0,'camera uses perspective projection');
   const expectedFocal=1/Math.tan(40*Math.PI/360);
   assert(Math.abs(viewBefore[0]-(expectedFocal/(1200/800)))<1e-5,'camera uses a 40 degree vertical FOV');
-  vm.runInContext('car.angle += Math.PI', context);
+  vm.runInContext('car.angle = Math.PI/2', context);
   assert.deepEqual(vm.runInContext('Array.from(matrix())', context), viewBefore,
-    'camera orientation and position must not turn with the car');
+    'heading changes do not snap camera before its next update');
+  vm.runInContext('ChaseCamera.update(camera, car, 0.2)', context);
+  const viewAfter = vm.runInContext('Array.from(matrix())', context);
+  assert.notDeepEqual(viewAfter,viewBefore,'camera rotates smoothly to follow the car');
+  assert(vm.runInContext('camera.yaw > 0 && camera.yaw < Math.PI/2',context));
   listeners['window:keydown']({key:'ArrowLeft',preventDefault(){}});
   assert.equal(vm.runInContext('input.state().left', context),true);
   listeners['window:keyup']({key:'ArrowLeft',preventDefault(){}});

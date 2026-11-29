@@ -6,5 +6,7 @@
 dropbox/
 __pycache__/
 
-# Ephemeral local research exports
+# Ephemeral local research exports and preview build
 .cache/
+build/
+node_modules/

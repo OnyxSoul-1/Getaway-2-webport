@@ -54,6 +54,38 @@ node tests/effects.cjs
 python3 -m tools.export_roster /path/to/game.apk game/assets/cars
 ```
 
+## Netlify previews and automated checks
+
+`netlify.toml` prepares a static deploy preview: its build runs the Python and
+Node regression checks, then stages only `index.html`, `game/`, and `viewer/`
+in `build/netlify`. Connect this GitHub repository to a Netlify site and enable
+Deploy Previews for pull requests in Netlify. Once these files are pushed, each
+PR update can get a Netlify preview link. No Netlify site is created or linked
+by this repository alone. The generated preview includes the APK-derived assets
+in `game/assets`; check redistribution permission before publishing it.
+
+The GitHub Actions **Preview checks** workflow runs the regression checks and a
+real Chromium/WebGL smoke test of the staged site on pushes and pull requests.
+It tests loading, driving, controls, vehicle selection, damage and silhouette
+occlusion; it does not guarantee that every game feature works. These GitHub
+checks and Netlify deployments run independently; configure branch protection
+if passing checks should be required before merging.
+
+To run the same checks locally:
+
+```sh
+npm ci
+npm run build:preview
+npx playwright install chromium  # Chromium and OS libraries are required
+npm run test:browser
+```
+
+To test an actual public Netlify deploy instead of the local staged site, set
+`PREVIEW_URL` to its HTTPS `netlify.app` site URL before `npm run test:browser`.
+You can also run **Preview checks** manually in GitHub Actions with that URL
+once the workflow is on the default branch. Live Netlify testing is manual;
+the automatic browser check runs against the staged build, not the deployed URL.
+
 ## Driving experiment
 
 The prototype includes its map and car geometry under `game/assets`, so no map
@@ -84,8 +116,9 @@ exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
-in flat colors. The fixed-direction perspective camera follows with lag,
-look-ahead and zoom. A stencil- and depth-tested cyan silhouette appears behind
+in flat colors. The elevated perspective chase camera smoothly rotates behind
+the vehicle, with damped tracking, look-ahead and speed-based zoom. A stencil-
+and depth-tested cyan silhouette appears behind
 higher scenery, not flat ground. Prototype collisions are inferred from
 near-vertical triangles; low curb and road-marking edges are excluded. They are
 approximate, can miss or misidentify obstacles, and are not the original
