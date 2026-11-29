@@ -22,7 +22,7 @@ const gl = {
 };
 const elements = {};
 function el(id) {
-  return elements[id] ||= {textContent:'',hidden:false,style:{},dataset:{},clientWidth:1200,clientHeight:800,
+  return elements[id] ||= {textContent:'',hidden:id==='#settings',style:{},dataset:{},classList:{toggle(){}},clientWidth:1200,clientHeight:800,
     addEventListener(type, fn){listeners[id+':'+type]=fn;},getContext:()=>gl};
 }
 const vertices = [-40,0,-40, -20,0,-40, -20,0,-20, -40,0,-20];
@@ -36,7 +36,7 @@ const sandbox = {
   document:{querySelector:el,querySelectorAll:()=>[]},
   window:{addEventListener(type,fn){listeners['window:'+type]=fn;}},
   console,devicePixelRatio:1,Math,Map,Number,Float32Array,Uint32Array,DataView,ArrayBuffer,Error,Blob,Image:class {set src(value){this.onload();}},
-  DrivingPhysics:require('../game/physics.js'),ChaseCamera:require('../game/camera.js'),
+  GameControls:require('../game/controls.js'),DrivingEffects:require('../game/effects.js'),DrivingPhysics:require('../game/physics.js'),ChaseCamera:require('../game/camera.js'),
   URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
   requestAnimationFrame:fn=>{nextFrame=fn;},fetch:async(url)=>{requested.push(url);return {ok:true,arrayBuffer:async()=>bytes};}
 };
@@ -57,9 +57,9 @@ setImmediate(()=>{
   assert.deepEqual(vm.runInContext('Array.from(matrix())', context), viewBefore,
     'camera orientation and position must not turn with the car');
   listeners['window:keydown']({key:'ArrowLeft',preventDefault(){}});
-  assert.equal(vm.runInContext('keys.left', context),true);
+  assert.equal(vm.runInContext('input.state().left', context),true);
   listeners['window:keyup']({key:'ArrowLeft',preventDefault(){}});
-  assert.equal(vm.runInContext('keys.left', context),false);
+  assert.equal(vm.runInContext('input.state().left', context),false);
   assert.throws(()=>vm.runInContext('parseGeometry(new ArrayBuffer(1))',context),/invalid/);
   const v2 = new ArrayBuffer(12+vertices.length*4+4*8+indices.length*4), d = new DataView(v2);
   d.setUint32(0,0x324d3247,true);d.setUint32(4,4,true);d.setUint32(8,6,true);

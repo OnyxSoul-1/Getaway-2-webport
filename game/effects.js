@@ -1,0 +1,23 @@
+// Lightweight prototype-only driving effects. Bounded buffers avoid an
+// ever-growing list on long offline sessions.
+(function(root){
+ 'use strict';
+ function create(){return {marks:[],particles:[],last:null,emit:0};}
+ function update(e,car,dt,impact){
+  for(const p of e.particles){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=3*dt;}
+  e.particles=e.particles.filter(p=>p.life>0);
+  for(const m of e.marks)m.life-=dt;
+  e.marks=e.marks.filter(m=>m.life>0);
+  const fx=-Math.sin(car.angle),fz=-Math.cos(car.angle),rx=Math.cos(car.angle),rz=-Math.sin(car.angle);
+  const lateral=Math.abs(car.vx*fz-car.vz*fx);
+  const drifting=car.speed>8&&lateral>3;
+  const rear=[[-.65,0],[.65,0]].map(([side])=>[car.x-fx*1.45+rx*side,car.y+.04,car.z-fz*1.45+rz*side]);
+  if(drifting&&e.last){for(let i=0;i<2;i++){const a=e.last[i],b=rear[i];if(Math.hypot(a[0]-b[0],a[2]-b[2])<3)e.marks.push({a,b,life:8});}}
+  e.last=drifting?rear:null;e.emit-=dt;
+  if(drifting&&e.emit<=0){e.emit=.12;for(const r of rear)e.particles.push({x:r[0],y:r[1]+.2,z:r[2],vx:-car.vx*.08,vy:1.1,vz:-car.vz*.08,life:.8,max:.8,type:'smoke'});}
+  if(impact>3){for(let i=0;i<4;i++)e.particles.push({x:car.x+fx*1.7,y:car.y+.4,z:car.z+fz*1.7,vx:-fx*(2+i*.4)+rx*(i-1.5),vy:2+i*.3,vz:-fz*(2+i*.4)+rz*(i-1.5),life:.35,max:.35,type:'spark'});}
+  if(e.marks.length>220)e.marks.splice(0,e.marks.length-220);
+  if(e.particles.length>80)e.particles.splice(0,e.particles.length-80);
+ }
+ const api={create,update};if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.DrivingEffects=api;
+})(typeof globalThis!=='undefined'?globalThis:this);
