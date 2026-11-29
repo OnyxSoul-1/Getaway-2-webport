@@ -2,9 +2,9 @@
 const canvas=document.querySelector('#world'), gl=canvas.getContext('webgl2',{antialias:true});
 const overlay=document.querySelector('#overlay'), message=document.querySelector('#message'), detail=document.querySelector('#detail');
 const keys={forward:false,reverse:false,left:false,right:false};
-let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null;
+let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null;
 const palettes={map:null,car:null};
-const car={x:-32,y:0,z:-32,angle:0,speed:0};
+const car={x:-48,y:0,z:-45,angle:0,speed:0};
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
 function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function initGL(){
@@ -49,18 +49,18 @@ function upload(buffer){
  const {vertices,indices,uvs}=parseGeometry(buffer), m=indices.length;
  let vao=gl.createVertexArray();gl.bindVertexArray(vao);let vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);
  let uvb=null;if(uvs){uvb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvb);gl.bufferData(gl.ARRAY_BUFFER,uvs,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
- let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();reset();
+ let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();walls=DrivingPhysics.createWalls(vertices,indices);reset();
  if(mapDownloadUrl) URL.revokeObjectURL(mapDownloadUrl);
  mapDownloadUrl=URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
  const save=document.querySelector('#save-map');save.href=mapDownloadUrl;save.hidden=false;overlay.hidden=true;
 }
-function reset(){car.x=-32;car.z=-32;car.angle=0;car.speed=0;car.y=ground(car.x,car.z,0)??0;}
+function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.y=ground(car.x,car.z,0)??0;}
 function box(out,x0,y0,z0,x1,y1,z1){const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],ids=[0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2];for(const i of ids)out.push(p[i]);}
 const carShape=[];box(carShape,-.8,.22,-1.6,.8,.85,1.6);box(carShape,-.62,.85,-.65,.62,1.35,.85);
 function renderCar(){
- const c=Math.cos(car.angle),s=Math.sin(car.angle),source=carGeometry?.vertices;
+ const source=carGeometry?.vertices;
  const v=new Float32Array(source ? source.length : carShape.length*3);
- for(let i=0;i<v.length;i+=3){const x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];v[i]=car.x+x*c+z*s;v[i+1]=car.y+y;v[i+2]=car.z-x*s+z*c;}
+ for(let i=0;i<v.length;i+=3){const x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];const p=DrivingPhysics.modelVertex(car,x,y,z);v[i]=p[0];v[i+1]=p[1];v[i+2]=p[2];}
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,carBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.uniform3f(program.color,.94,.27,.13);
  if(carGeometry?.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
  usePalette(palettes.car,carGeometry?.uvs);
@@ -68,7 +68,7 @@ function renderCar(){
 }
 let carBuffer, carIndexBuffer, carUvBuffer;
 function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.05):0;previous=ms;let w=Math.round(canvas.clientWidth*Math.min(devicePixelRatio||1,2)),h=Math.round(canvas.clientHeight*Math.min(devicePixelRatio||1,2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}gl.viewport(0,0,w,h);gl.clearColor(.32,.48,.39,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- if(terrain){let accel=(keys.forward?1:0)-(keys.reverse?1:0);car.speed+=accel*12*dt;car.speed*=Math.exp(-1.2*dt);car.speed=Math.max(-7,Math.min(18,car.speed));car.angle+=((keys.left?1:0)-(keys.right?1:0))*Math.min(Math.abs(car.speed)/5,1.2)*dt*(car.speed<0?-1:1);car.x-=Math.sin(car.angle)*car.speed*dt;car.z-=Math.cos(car.angle)*car.speed*dt;let y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;gl.uniformMatrix4fv(program.vp,false,matrix());gl.bindVertexArray(terrain.vao);gl.uniform3f(program.color,.66,.73,.52);usePalette(palettes.map,terrain.uvb);gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);renderCar();document.querySelector('#speed').textContent=Math.round(Math.abs(car.speed)*3.6);document.querySelector('#location').textContent=`${Math.round(car.x)}, ${Math.round(car.z)}`;}
+ if(terrain){const throttle=(keys.forward?1:0)-(keys.reverse?1:0);car.speed=DrivingPhysics.velocity(car.speed,throttle,dt);car.angle+=((keys.left?1:0)-(keys.right?1:0))*Math.min(Math.abs(car.speed)/5,1.2)*dt*(car.speed<0?-1:1);DrivingPhysics.move(car,dt,walls);let y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;gl.uniformMatrix4fv(program.vp,false,matrix());gl.bindVertexArray(terrain.vao);gl.uniform3f(program.color,.66,.73,.52);usePalette(palettes.map,terrain.uvb);gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);renderCar();document.querySelector('#speed').textContent=Math.round(Math.abs(car.speed)*3.6);document.querySelector('#location').textContent=`${Math.round(car.x)}, ${Math.round(car.z)}`;}
  requestAnimationFrame(frame);
 }
 const keyMap={w:'forward',ArrowUp:'forward',s:'reverse',ArrowDown:'reverse',a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};
