@@ -80,6 +80,26 @@ async function main() {
     await page.click('#reset');
     assert.equal(await page.evaluate(()=>car.health),100,'reset restores vehicle health');
 
+    // The reference framing leaves the car below center, showing more road ahead.
+    const framing=await page.evaluate(()=>{
+      Object.assign(car,{x:0,y:0,z:0,angle:0,vx:0,vz:0});camera=ChaseCamera.reset(car);
+      const m=matrix(), y=m[13], w=m[15];
+      return (1-y/w)/2;
+    });
+    assert(framing>.60 && framing<.72, 'car is framed in the lower part of the view');
+
+    // A recovered surface below zero must remain above the fallback plane.
+    const lowSurface=await page.evaluate(()=>{
+      const verts=[-20,-6,-20,20,-6,-20,20,-6,20,-20,-6,20],ids=[0,1,2,0,2,3];
+      const buf=new ArrayBuffer(12+verts.length*4+ids.length*4),d=new DataView(buf);
+      d.setUint32(0,0x504d3247,true);d.setUint32(4,4,true);d.setUint32(8,6,true);
+      verts.forEach((x,i)=>d.setFloat32(12+i*4,x,true));ids.forEach((x,i)=>d.setUint32(12+verts.length*4+i*4,x,true));
+      upload(buf);gl.bindBuffer(gl.ARRAY_BUFFER,seamBuffer);
+      const first=new Float32Array(3);gl.getBufferSubData(gl.ARRAY_BUFFER,0,first);
+      return {surface:ground(0,0,-6),fallback:first[1]};
+    });
+    assert(Math.abs(lowSurface.surface+6)<1e-6 && lowSurface.fallback<lowSurface.surface,'fallback floor does not hide below-zero map geometry');
+
     // Build a small test scene and exercise the same depth/stencil drawing
     // sequence at four chase headings. Read back pixels so an open road cannot
     // accidentally produce a cyan x-ray, but a wall in front does.

@@ -10,8 +10,8 @@ a complete or faithful web port.
 - `cars/`: fifteen experimentally recovered body/wheel models and a manifest of
   inferred wheel pivots and vertex ranges. Handling profiles are prototype
   choices, not original vehicle stats; this is not the full playable roster.
-- `maps/`: partial patch scene exports (Gamble, Miami, SmallTown B); unsupported
-  geometry is skipped, and the prototype uses the city palette for all maps.
+- `maps/`: experimental patch scene exports (Gamble, Miami, SmallTown B); unsupported
+  transforms are skipped, and the prototype uses the city palette for all maps.
 - `palette-city.png` and `palette-car.png`: converted palette textures.
 
 The curated roster can be regenerated with `python3 -m tools.export_roster

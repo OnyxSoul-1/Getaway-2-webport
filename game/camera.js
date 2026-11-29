@@ -36,12 +36,15 @@
   }
   function pose(camera) {
     const shake=offset(camera);
-    const target=[camera.x+shake[0],camera.y+shake[1],camera.z+shake[2]];
-    // A fixed ~52° pitch while yaw follows the car; shake translates both
+    // Frame the car below center, leaving more of the road visible ahead as
+    // in the reference footage. This affects composition, not follow lag.
+    const framing=4.5*camera.zoom;
+    const target=[camera.x-Math.sin(camera.yaw)*framing+shake[0],camera.y+shake[1],camera.z-Math.cos(camera.yaw)*framing+shake[2]];
+    // A fixed ~40° pitch while yaw follows the car; shake translates both
     // eye and target so impact does not accidentally rotate the camera.
-    const distance=20.65*camera.zoom;
+    const distance=25.65*camera.zoom;
     return {target,eye:[target[0]+Math.sin(camera.yaw)*distance,
-      target[1]+26.5*camera.zoom,target[2]+Math.cos(camera.yaw)*distance]};
+      target[1]+21.5*camera.zoom,target[2]+Math.cos(camera.yaw)*distance]};
   }
   const api = {reset, update, offset, pose};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

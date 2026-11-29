@@ -113,12 +113,12 @@ served locally, no online game service is needed. Reproducing the files in
 This is a geometry and input experiment, **not the original game**. Body and
 wheel geometry for 15 cars has been recovered; their handling is a placeholder
 and appearance and transforms are not fully verified. New
-exports preserve UVs for one observed layout. The preview can sample the city
+exports preserve UVs for two observed layouts and use draw ranges to combine multiple vertex streams. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
 in flat colors. The elevated perspective chase camera smoothly rotates behind
-the vehicle, with damped tracking, look-ahead and speed-based zoom. A stencil-
+the vehicle, with damped tracking, a lower angle, the car framed below center, look-ahead and speed-based zoom. A stencil-
 and depth-tested cyan silhouette appears behind
 higher scenery, not flat ground. Prototype collisions are inferred from
 near-vertical triangles and a conservative model-sized footprint; low curb and road-marking edges are excluded. They are
@@ -133,13 +133,16 @@ Camera zoom supports an airborne height if supplied, but there is no jump
 simulation or landing effects.
 
 The map selector includes SmallTown and three partial scene exports from the APK
-patch: Gamble (5 supported meshes, 8 skipped), Miami (10 supported, 26 skipped),
-and SmallTown B (33 supported, 11 skipped). Their missing geometry, palettes and
-spawn points have not been reconstructed faithfully. Regenerate these with
+patch: Gamble (13 supported meshes, none skipped), Miami (36 supported, none
+skipped), and SmallTown B (36 supported, 8 skipped). Mesh counts cover only
+the exporter’s recognized mesh candidates, not every original object or scene
+system. Materials, dynamic props, map generation and spawn points have not been
+reconstructed faithfully. Regenerate these with
 `python3 -m tools.export_patch_maps /path/to/game.apk game/assets/maps`.
 
 The prototype repeats the selected mesh in a moving 3×3 chunk grid,
-with plain asphalt connector strips filling gaps between copies. Collisions and
+with plain asphalt connector strips filling gaps between copies and a lower
+fallback surface underneath geometry. Collisions and
 ground queries repeat with the geometry. This is not the original procedural
 world: road layouts at chunk edges do not necessarily line up, and the
 additional regions are incomplete experiments. There is no traffic, breakable objects,

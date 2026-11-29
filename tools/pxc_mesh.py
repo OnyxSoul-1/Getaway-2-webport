@@ -2,8 +2,9 @@
 """Experimental extraction of certain PXC MESH variants to geometry-only OBJ.
 
 Mesh layouts were inferred from the supplied APK; unsupported layouts are
-skipped. Object transforms, materials, UVs, textures and animation are not
-exported. Never execute data from an untrusted file.
+skipped. Draw ranges select supported vertex streams, and optional UVs are
+exported for two layouts. The OBJ output has no transforms or materials.
+Never execute data from an untrusted file.
 """
 import argparse
 import math
@@ -11,9 +12,8 @@ import struct
 import sys
 from pathlib import Path
 
-# Observed vertex layouts. Only the first three little-endian floats (position)
-# are currently understood well enough for export.
-STRIDES = {0x2101: 24, 0x2141: 28, 0x2121: 36, 0xc02141: 36}
+# Observed vertex layouts; positions and selected UVs are decoded.
+STRIDES = {0x2101: 24, 0x2141: 28, 0xa141: 36, 0x2121: 36, 0xc02141: 36}
 MAX_VERTICES = 1_000_000
 MAX_INDICES = 3_000_000
 MAX_FILE = 128 * 1024 * 1024
@@ -47,57 +47,83 @@ def meshes_from_pxc(data, with_offsets=False, with_uv=False):
         if vertex_streams not in (1, 2) or index_streams != 1:
             skipped += 1
             continue
-        fmt, count = struct.unpack_from('<II', data, start + 40)
-        stride = STRIDES.get(fmt)
-        if stride is None or not 0 < count <= MAX_VERTICES:
+        # The first vertex stream header is embedded in the fixed mesh header;
+        # later streams each have a 12-byte format/count/type header. Material
+        # draw ranges below specify which stream each triangle range uses.
+        cursor = start + 40
+        streams = []
+        valid = True
+        for stream_index in range(vertex_streams):
+            if cursor + 12 > end:
+                valid = False; break
+            fmt, count, _ = struct.unpack_from('<III', data, cursor)
+            stride = STRIDES.get(fmt)
+            vertex_start = cursor + 12
+            if stride is None or not 0 < count <= MAX_VERTICES or vertex_start + count * stride > end:
+                valid = False; break
+            if with_uv and fmt not in (0x2141, 0xa141):
+                valid = False; break
+            streams.append((fmt, count, stride, vertex_start))
+            cursor = vertex_start + count * stride
+        if not valid or cursor + 12 > end:
             skipped += 1
             continue
-        vertices_start = start + 52
-        index_header = vertices_start + count * stride
-        if vertex_streams == 2:
-            # The observed SmallTown tile has a separate four-vertex stream,
-            # followed by indices referencing only the first stream. Its
-            # purpose is not known; don't pretend to export its geometry.
-            if index_header + 12 > end:
-                skipped += 1
-                continue
-            extra_fmt, extra_count, extra_type = struct.unpack_from('<III', data, index_header)
-            if extra_fmt != 0xa141 or extra_count != 4 or extra_type != 0x10005:
-                skipped += 1
-                continue
-            index_header += 12 + extra_count * 36
-        if index_header + 12 > end:
-            skipped += 1
-            continue
-        kind, index_count, index_format = struct.unpack_from('<III', data, index_header)
-        index_start = index_header + 12
-        index_end = index_start + 2 * index_count
-        if (kind != 4 or index_format not in (0x10000, 0x10005) or
+        kind, index_count, index_format = struct.unpack_from('<III', data, cursor)
+        width = {4: 2, 6: 4}.get(kind)
+        index_start = cursor + 12
+        index_end = index_start + (width or 0) * index_count
+        if (width is None or index_format not in (0x10000, 0x10005) or
                 not 0 < index_count <= MAX_INDICES or index_count % 3 or
-                index_end + 4 > end or data[index_end:index_end + 4] != b'GaRM'):
+                index_end + 4 > end or data[index_end:index_end + 4] not in (b'GaRM', b'RMAR')):
             skipped += 1
             continue
-        indices = struct.unpack_from('<' + str(index_count) + 'H', data, index_start)
-        if max(indices) >= count:
-            skipped += 1
-            continue
-        vertices = [struct.unpack_from('<fff', data, vertices_start + stride * i) for i in range(count)]
-        if not all(math.isfinite(c) and abs(c) <= 1e7 for v in vertices for c in v):
-            skipped += 1
-            continue
-        result = (vertices, indices)
+        indices = struct.unpack_from('<' + str(index_count) + ('H' if width == 2 else 'I'), data, index_start)
+        # Material record is followed by a draw-range table: eight uint32s per
+        # group, including index count/start and vertex stream. Validate every
+        # range before remapping; never guess which stream a group references.
+        groups = None
+        if index_end + 8 <= end:
+            group_start = index_end + 8 + struct.unpack_from('<I', data, index_end + 4)[0]
+            if group_start + 8 <= end:
+                n_groups = struct.unpack_from('<I', data, group_start)[0]
+                if 0 < n_groups <= 10000 and group_start + 4 + n_groups * 32 + 4 == end:
+                    groups = [struct.unpack_from('<8I', data, group_start + 4 + i * 32) for i in range(n_groups)]
+        if groups is None:
+            # Older minimal meshes and fixtures have no decoded draw table.
+            # Only the unambiguous first-stream-only layout is safe to export.
+            if (len(streams) > 1 and index_end + 4 != end) or max(indices) >= streams[0][1]:
+                skipped += 1; continue
+            groups = [(5, 0, index_count, 0, 0, 0, 0, 0)]
+        bases = []
+        vertices = []
+        uvs = []
+        for fmt, count, stride, vertex_start in streams:
+            bases.append(len(vertices))
+            vertices.extend(struct.unpack_from('<fff', data, vertex_start + stride * i) for i in range(count))
+            if with_uv:
+                uvs.extend(struct.unpack_from('<ff', data, vertex_start + stride * i + 20) for i in range(count))
+        if not all(math.isfinite(c) and abs(c) <= 1e7 for v in vertices for c in v) or (with_uv and not all(math.isfinite(c) and abs(c) <= 1e7 for uv in uvs for c in uv)):
+            skipped += 1; continue
+        remapped = []
+        next_index = 0
+        for primitive, material, count, first, stream, _, min_vertex, max_vertex in groups:
+            if primitive != 5 or stream >= len(streams) or first != next_index or not count or count % 3 or first + count > index_count:
+                valid = False; break
+            group_indices = indices[first:first + count]
+            if max(group_indices) >= streams[stream][1]:
+                valid = False; break
+            remapped.extend(bases[stream] + i for i in group_indices)
+            next_index += count
+        if not valid or next_index != index_count:
+            skipped += 1; continue
+        # Discard unused streams so car exporters retain their original layout.
+        if len(groups) == 1 and groups[0][4] == 0:
+            vertices = vertices[:streams[0][1]]
+            if with_uv: uvs = uvs[:streams[0][1]]
+        result = (vertices, tuple(remapped))
         if with_offsets:
             result += (at,)
         if with_uv:
-            # Only this layout's final two float fields have been identified as
-            # UVs; do not guess for the other supported position layouts.
-            if fmt != 0x2141:
-                skipped += 1
-                continue
-            uvs = [struct.unpack_from('<ff', data, vertices_start + stride * i + 20) for i in range(count)]
-            if not all(math.isfinite(c) and abs(c) <= 1e7 for uv in uvs for c in uv):
-                skipped += 1
-                continue
             result += (uvs,)
         meshes.append(result)
         pos = end
