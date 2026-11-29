@@ -12,7 +12,7 @@ function updateMode(){document.querySelector('.frame').classList.toggle('touch-e
 updateMode();
 function refreshBindings(){for(const action of Object.keys(bindings))document.querySelector('#bind-'+action).value=bindings[action][0];}
 refreshBindings();
-let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0, fallbackLevel=-2;
+let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0, fallbackLevel=-2, emptyFillCells=new Set(), largeGeometryBounds=[];
 const palettes={map:null,car:null};
 const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0,health:100,wrecked:false,bounce:0,bounceVelocity:0,damageCooldown:0};
 let camera=ChaseCamera.reset(car), roster=[], carRequest=0, mapRequest=0, spawn={x:-48,z:-45}, spawnHints=[[-48,-45]], itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
@@ -48,20 +48,34 @@ function matrix(){
  const proj=[focal/aspect,0,0,0,0,focal,0,0,0,0,(f+n)/(n-f),-1,0,0,2*f*n/(n-f),0];
  const out=new Float32Array(16);for(let col=0;col<4;col++)for(let row=0;row<4;row++){let v=0;for(let k=0;k<4;k++)v+=proj[k*4+row]*view[col*4+k];out[col*4+row]=v;}return out;
 }
-function buildCells(){cells=new Map();const step=16;
- for(let i=0;i<mapIndices.length;i+=3){let a=mapIndices[i]*3,b=mapIndices[i+1]*3,c=mapIndices[i+2]*3;let x0=Math.floor(Math.min(mapVertices[a],mapVertices[b],mapVertices[c])/step),x1=Math.floor(Math.max(mapVertices[a],mapVertices[b],mapVertices[c])/step),z0=Math.floor(Math.min(mapVertices[a+2],mapVertices[b+2],mapVertices[c+2])/step),z1=Math.floor(Math.max(mapVertices[a+2],mapVertices[b+2],mapVertices[c+2])/step);if((x1-x0+1)*(z1-z0+1)>256)continue;for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){let key=x+','+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(i)}}
+function buildCells(){cells=new Map();largeGeometryBounds=[];const step=16;
+ for(let i=0;i<mapIndices.length;i+=3){let a=mapIndices[i]*3,b=mapIndices[i+1]*3,c=mapIndices[i+2]*3;let x0=Math.floor(Math.min(mapVertices[a],mapVertices[b],mapVertices[c])/step),x1=Math.floor(Math.max(mapVertices[a],mapVertices[b],mapVertices[c])/step),z0=Math.floor(Math.min(mapVertices[a+2],mapVertices[b+2],mapVertices[c+2])/step),z1=Math.floor(Math.max(mapVertices[a+2],mapVertices[b+2],mapVertices[c+2])/step);if((x1-x0+1)*(z1-z0+1)>256){largeGeometryBounds.push([x0,x1,z0,z1]);continue;}for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){let key=x+','+z;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(i)}}
 }
 function groundLocal(x,z,reference){let list=cells.get(Math.floor(x/16)+','+Math.floor(z/16));if(!list)return null;let best=null,dist=Infinity;
- for(let j=0;j<list.length;j++){let i=list[j],a=mapIndices[i]*3,b=mapIndices[i+1]*3,c=mapIndices[i+2]*3;let ax=mapVertices[a],az=mapVertices[a+2],bx=mapVertices[b],bz=mapVertices[b+2],cx=mapVertices[c],cz=mapVertices[c+2];let d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);if(Math.abs(d)<1e-7)continue;let u=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/d,v=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/d;if(u<0||v<0||u+v>1)continue;let h=u*mapVertices[a+1]+v*mapVertices[b+1]+(1-u-v)*mapVertices[c+1],distance=Math.abs(h-reference);if(distance<dist){best=h;dist=distance;}}
+ for(let j=0;j<list.length;j++){let i=list[j],a=mapIndices[i]*3,b=mapIndices[i+1]*3,c=mapIndices[i+2]*3;let ax=mapVertices[a],az=mapVertices[a+2],bx=mapVertices[b],bz=mapVertices[b+2],cx=mapVertices[c],cz=mapVertices[c+2];let d=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);if(Math.abs(d)<1e-7)continue;
+ // Only upward-facing walkable slopes support the car, not wall fragments.
+ let aby=mapVertices[b+1]-mapVertices[a+1],acy=mapVertices[c+1]-mapVertices[a+1],abx=bx-ax,abz=bz-az,acx=cx-ax,acz=cz-az;
+ let nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
+ if(Math.abs(ny)/(Math.hypot(nx,ny,nz)||1)<.35)continue;
+ let u=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/d,v=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/d;if(u<0||v<0||u+v>1)continue;let h=u*mapVertices[a+1]+v*mapVertices[b+1]+(1-u-v)*mapVertices[c+1],distance=Math.abs(h-reference);if(distance<dist){best=h;dist=distance;}}
  return best;
 }
 function ground(x,z,reference){
  if(!chunkGrid)return groundLocal(x,z,reference);
  let best=null,dist=Infinity;
- for(const tile of ChunkGrid.candidates(chunkGrid,x,z)){const h=groundLocal(x-tile.ox,z-tile.oz,reference);if(h!==null&&Math.abs(h-reference)<dist){best=h;dist=Math.abs(h-reference);}}
- // Recovered geometry may extend below zero (e.g. water). A lower fallback
- // inside the tile must not cover it; only connector strips sit at zero.
- return best===null?(ChunkGrid.candidates(chunkGrid,x,z).length?fallbackLevel:0):best;
+ const candidates=ChunkGrid.candidates(chunkGrid,x,z);
+ for(const tile of candidates){
+  const lx=x-tile.ox,lz=z-tile.oz,h=groundLocal(lx,lz,reference);
+  if(h!==null&&Math.abs(h-reference)<dist){best=h;dist=Math.abs(h-reference);}
+  else if(h===null&&emptyFillCells.has(Math.floor(lx/16)+','+Math.floor(lz/16))&&Math.abs(reference)<dist){best=0;dist=Math.abs(reference);}
+ }
+ // Missing scene geometry is not a real cliff. Keep a drivable zero-height
+ // approximation where no surface was recovered; actual lower geometry still
+ // wins when it is present. This does not reconstruct the original terrain.
+ // At the very bottom of the scene use the low visible safety floor instead
+ // of falling forever beneath an unrecovered or overhead surface.
+ if(reference<fallbackLevel+1 && (best===null || best>reference+1))return fallbackLevel;
+ return best===null?0:best;
 }
 function parseGeometry(buffer){
  if(buffer.byteLength<12||buffer.byteLength>80*1024*1024)throw Error('Geometry file size is invalid.');const d=new DataView(buffer);const magic=d.getUint32(0,true), hasUv=magic===0x324d3247;if(magic!==0x504d3247&&!hasUv)throw Error('Not a G2 geometry file.');let n=d.getUint32(4,true),m=d.getUint32(8,true),indexOffset=12+n*(hasUv?20:12);if(!n||n>2000000||!m||m>6000000||m%3||indexOffset+m*4!==buffer.byteLength)throw Error('Geometry is invalid.');
@@ -93,21 +107,33 @@ function chooseSpawn(){
  spawn={x:chunkGrid.maxX+ChunkGrid.SEAM/2,z:chunkGrid.maxZ+ChunkGrid.SEAM/2};
 }
 function buildSeams(){
- const g=chunkGrid, floor=[], lines=[];
+ const g=chunkGrid, floor=[], lines=[], fill=[];emptyFillCells=new Set();
  function quad(out,x0,z0,x1,z1,y){out.push(x0,y,z0,x1,y,z0,x1,y,z1,x0,y,z0,x1,y,z1,x0,y,z1);}
  // Keep the fallback beneath below-zero map geometry, rather than hiding it.
  quad(floor,g.minX,g.minZ,g.maxX,g.maxZ,fallbackLevel-.12);
  // Only the artificial connector strips are at road height.
  quad(floor,g.maxX,g.minZ,g.minX+g.width,g.minZ+g.depth,-.12);
  quad(floor,g.minX,g.maxZ,g.maxX,g.minZ+g.depth,-.12);
+ // Fill only completely empty spatial cells with a neutral grass-colored
+ // placeholder. Never cover cells containing recovered triangles. These are
+ // not recovered original roads, buildings, or procedural-map rules.
+ const x0=Math.floor(g.minX/16),x1=Math.floor(g.maxX/16),z0=Math.floor(g.minZ/16),z1=Math.floor(g.maxZ/16);
+ if((x1-x0+1)*(z1-z0+1)<=20000&&largeGeometryBounds.length<=128){
+  for(let cx=x0;cx<=x1;cx++)for(let cz=z0;cz<=z1;cz++){
+   const key=cx+','+cz;
+   if(cells.has(key)||largeGeometryBounds.some(b=>cx>=b[0]&&cx<=b[1]&&cz>=b[2]&&cz<=b[3]))continue;
+   const ax=Math.max(g.minX,cx*16),bx=Math.min(g.maxX,(cx+1)*16),az=Math.max(g.minZ,cz*16),bz=Math.min(g.maxZ,(cz+1)*16);
+   if(ax<bx&&az<bz){emptyFillCells.add(key);quad(fill,ax,az,bx,bz,-.06);}
+  }
+ }
  // Dashed center lines on the two connector streets; the base is a single
  // continuous surface beneath both recovered terrain and the seam.
  const x=g.maxX+ChunkGrid.SEAM/2,z=g.maxZ+ChunkGrid.SEAM/2;
  for(let p=g.minZ;p<g.minZ+g.depth;p+=9)quad(lines,x-.12,p,x+.12,Math.min(p+4,g.minZ+g.depth),-.10);
  for(let p=g.minX;p<g.minX+g.width;p+=9)quad(lines,p,z-.12,Math.min(p+4,g.minX+g.width),z+.12,-.10);
- if(seamBuffer)gl.deleteBuffer(seamBuffer);seamBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,seamBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...floor,...lines]),gl.STATIC_DRAW);seamVertices=floor.length/3;seamLines=lines.length/3;
+ if(seamBuffer)gl.deleteBuffer(seamBuffer);seamBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,seamBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([...floor,...lines,...fill]),gl.STATIC_DRAW);seamVertices=floor.length/3;seamLines=lines.length/3;fillVertices=fill.length/3;
 }
-let seamLines=0;
+let seamLines=0,fillVertices=0;
 function visibleChunks(){
  return ChunkGrid.nearby(chunkGrid,car.x,car.z).filter(c=>{
   const dx=Math.max(chunkGrid.minX+c.ox-camera.x,0,camera.x-(chunkGrid.minX+chunkGrid.width+c.ox));
@@ -122,10 +148,10 @@ function drawMap(chunks){
 }
 function drawSeams(chunks){
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,seamBuffer);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);usePalette(null,false);
- for(const c of chunks){gl.uniform3f(program.offset,c.ox,0,c.oz);gl.uniform3f(program.color,.32,.35,.35);gl.drawArrays(gl.TRIANGLES,0,seamVertices);gl.uniform3f(program.color,.72,.70,.53);gl.drawArrays(gl.TRIANGLES,seamVertices,seamLines);}
+ for(const c of chunks){gl.uniform3f(program.offset,c.ox,0,c.oz);gl.uniform3f(program.color,.32,.35,.35);gl.drawArrays(gl.TRIANGLES,0,seamVertices);gl.uniform3f(program.color,.72,.70,.53);gl.drawArrays(gl.TRIANGLES,seamVertices,seamLines);gl.uniform3f(program.color,.43,.57,.33);gl.drawArrays(gl.TRIANGLES,seamVertices+seamLines,fillVertices);}
  gl.uniform3f(program.offset,0,0,0);
 }
-function reset(){car.x=spawn.x;car.z=spawn.z;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.health=100;car.wrecked=false;car.bounce=0;car.bounceVelocity=0;car.damageCooldown=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
+function reset(){car.x=spawn.x;car.z=spawn.z;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.health=100;car.wrecked=false;car.bounce=0;car.bounceVelocity=0;car.damageCooldown=0;car.blocked=0;car.backing=0;car.vy=0;car.grounded=true;car.airborne=0;car.terrainPitch=0;car.terrainRoll=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
 function box(out,x0,y0,z0,x1,y1,z1){const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],ids=[0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2];for(const i of ids)out.push(p[i]);}
 const carShape=[];box(carShape,-.8,.22,-1.6,.8,.85,1.6);box(carShape,-.62,.85,-.65,.62,1.35,.85);
 function renderCar(xray=false, outline=false){
@@ -142,7 +168,7 @@ function renderCar(xray=false, outline=false){
    if(damage>.65){const wobble=(damage-.65)*.35*Math.sin(camera.time*13+px),c=Math.cos(wobble),s=Math.sin(wobble),xx=dx*c-dy*s;dy=dx*s+dy*c;dx=xx;}
    const c=Math.cos(car.wheelSpin),s=Math.sin(car.wheelSpin),yy=dy*c-dz*s,zz=dy*s+dz*c;dy=yy;dz=zz;
    if(part.name.startsWith('Wheel_F')){const c=Math.cos(car.wheelSteer),s=Math.sin(car.wheelSteer),xx=dx*c+dz*s;dz=-dx*s+dz*c;dx=xx;}
-   x=px+dx;y=py+dy;z=pz+dz;
+   x=px+dx;y=py+dy-(car.bounce||0)*.65;z=pz+dz;
   }
   const p=DrivingPhysics.modelVertex(car,outline?x*1.15:x,outline?(y-.5)*1.15+.5:y,outline?z*1.15:z);v[i]=p[0];v[i+1]=p[1];v[i+2]=p[2];
  }
@@ -155,12 +181,31 @@ function renderCar(xray=false, outline=false){
  gl.uniform1i(program.recolor,0);
 }
 let carBuffer, carIndexBuffer, carUvBuffer, effectsBuffer;
+// A ground shadow makes takeoff and height easier to judge. It is a simple
+// prototype decal, not the original game's lighting or shadow system.
+function renderGroundShadow(){
+ const groundY=ground(car.x,car.z,car.y);
+ if(groundY===null || groundY>car.y+.15)return;
+ const height=Math.max(0,car.y-groundY),alpha=Math.max(.08,.36-height*.035);
+ const footprint=car.footprint||{minX:-.8,maxX:.8,minZ:-1.6,maxZ:1.6};
+ const radiusX=Math.max(.6,(footprint.maxX-footprint.minX)*.48),radiusZ=Math.max(1,(footprint.maxZ-footprint.minZ)*.45);
+ const c=Math.cos(car.angle),s=Math.sin(car.angle),shape=[];
+ for(let i=0;i<20;i++){
+  const a=i*Math.PI*2/20,b=(i+1)*Math.PI*2/20;
+  shape.push(car.x,groundY+.035,car.z);
+  for(const t of [a,b]){const x=Math.cos(t)*radiusX,z=Math.sin(t)*radiusZ;shape.push(car.x+x*c+z*s,groundY+.035,car.z-x*s+z*c);}
+ }
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,effectsBuffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(shape),gl.DYNAMIC_DRAW);
+ gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);
+ gl.uniform1i(program.xray,0);gl.uniform1i(program.recolor,0);usePalette(null,false);gl.uniform3f(program.color,.04,.05,.04);gl.uniform1f(program.opacity,alpha);
+ gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.drawArrays(gl.TRIANGLES,0,shape.length/3);gl.disable(gl.BLEND);gl.depthMask(true);gl.uniform1f(program.opacity,1);
+}
 function renderEffects(){
- const marks=[],smoke=[],engineSmoke=[],darkSmoke=[],sparks=[];
+ const marks=[],smoke=[],dust=[],engineSmoke=[],darkSmoke=[],sparks=[];
  for(const {a,b} of effects.marks){const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);if(len<1e-4)continue;const x=-dz/len*.2,z=dx/len*.2;marks.push(a[0]+x,a[1],a[2]+z,a[0]-x,a[1],a[2]-z,b[0]+x,b[1],b[2]+z,b[0]+x,b[1],b[2]+z,a[0]-x,a[1],a[2]-z,b[0]-x,b[1],b[2]-z);}
  for(const p of effects.particles){
-  const isSmoke=p.type==='smoke'||p.type==='engineSmoke'||p.type==='darkSmoke';
-  const out=p.type==='smoke'?smoke:p.type==='engineSmoke'?engineSmoke:p.type==='darkSmoke'?darkSmoke:sparks,size=isSmoke?.22+(1-p.life/p.max)*.40:.06;
+  const isSmoke=p.type==='smoke'||p.type==='dust'||p.type==='engineSmoke'||p.type==='darkSmoke';
+  const out=p.type==='smoke'?smoke:p.type==='dust'?dust:p.type==='engineSmoke'?engineSmoke:p.type==='darkSmoke'?darkSmoke:sparks,size=isSmoke?.22+(1-p.life/p.max)*.40:.06;
   if(isSmoke){
    const v=[[0,size,0],[size,0,0],[0,0,size],[-size,0,0],[0,0,-size],[0,-size,0]],ids=[0,1,2,0,2,3,0,3,4,0,4,1,5,2,1,5,3,2,5,4,3,5,1,4];
    for(const i of ids)out.push(p.x+v[i][0],p.y+v[i][1],p.z+v[i][2]);
@@ -168,7 +213,7 @@ function renderEffects(){
  }
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,effectsBuffer);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);gl.uniform1i(program.xray,0);usePalette(null,false);gl.depthMask(false);
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
- for(const [v,color,opacity] of [[marks,[.12,.14,.13],.8],[smoke,[.86,.89,.87],.48],[engineSmoke,[.48,.49,.48],.65],[darkSmoke,[.15,.16,.16],.75],[sparks,[1,.68,.08],1]]){if(!v.length)continue;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.uniform1f(program.opacity,opacity);gl.drawArrays(gl.TRIANGLES,0,v.length/3);}
+ for(const [v,color,opacity] of [[marks,[.12,.14,.13],.8],[smoke,[.86,.89,.87],.48],[dust,[.7,.64,.49],.55],[engineSmoke,[.48,.49,.48],.65],[darkSmoke,[.15,.16,.16],.75],[sparks,[1,.68,.08],1]]){if(!v.length)continue;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.uniform1f(program.opacity,opacity);gl.drawArrays(gl.TRIANGLES,0,v.length/3);}
  gl.uniform1f(program.opacity,1);gl.disable(gl.BLEND);gl.depthMask(true);
 }
 function renderPoliceLights(){
@@ -191,17 +236,18 @@ function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=m
   const profile=DrivingPhysics.profiles[document.querySelector('#profile').value] || DrivingPhysics.profiles.medium;
   let remaining=dt;
   while(remaining>0){
-   const step=Math.min(remaining,.05);remaining-=step;
+   const step=Math.min(remaining,.025);remaining-=step;
+   const previousPosition={x:car.x,z:car.z};
    const impact=DrivingPhysics.step(car,steer,step,profile,walls,state);
    const forward=car.vx*-Math.sin(car.angle)+car.vz*-Math.cos(car.angle);
    car.wheelSpin=(car.wheelSpin+forward*step/.33)%(Math.PI*2);
    car.wheelSteer+=(steer*.48-car.wheelSteer)*(1-Math.exp(-9*step));
-   const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3){const bump=Math.abs(y-car.y);if(bump>.12&&car.speed>3)car.bounceVelocity=Math.min(2,(car.bounceVelocity||0)+Math.min(bump*2,.6));car.y=y;}
-   ChaseCamera.update(camera,car,step,impact);DrivingEffects.update(effects,car,step,impact,carGeometry?.rearPivots);
+   const landing=DrivingPhysics.verticalStep(car,step,ground,profile,previousPosition);
+   ChaseCamera.update(camera,car,step,Math.max(impact,landing));DrivingEffects.update(effects,car,step,impact,carGeometry?.rearPivots,landing);
   }
   const visible=visibleChunks();
   gl.uniformMatrix4fv(program.vp,false,matrix());gl.uniform1i(program.xray,0);gl.uniform1i(program.occluder,0);gl.uniform1f(program.opacity,1);
-  drawSeams(visible);drawMap(visible);renderEffects();
+  drawSeams(visible);drawMap(visible);renderGroundShadow();renderEffects();
   // Mark only the nearest, elevated terrain pixels in stencil. Depth testing
   // then draws the silhouette only behind real scenery, never behind road paint
   // or the road surface itself. Ordinary visible car fragments draw normally.

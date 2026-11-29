@@ -91,6 +91,16 @@
   // momentum in turns while grip pulls it back toward the nose of the car.
   function drive(car, steer, dt, profile = profiles.medium, backing = false, brake = false) {
     const speed = Math.hypot(car.vx, car.vz);
+    if(car.grounded===false) {
+      // In the air the wheels cannot propel or brake against the ground.
+      // Keep momentum, with only modest steering and air resistance.
+      car.angle += steer * profile.turn * .12 * dt;
+      const drag=Math.exp(-.025*dt);car.vx*=drag;car.vz*=drag;
+      car.speed=Math.hypot(car.vx,car.vz);
+      car.roll=(car.roll||0)*Math.exp(-2*dt);
+      car.pitch=(car.pitch||0)*Math.exp(-2*dt);
+      return;
+    }
     car.angle += steer * profile.turn * (0.6 + 0.4 * Math.min(speed / 12, 1)) * (backing ? -1 : 1) * dt;
     const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
     const forward = car.vx * fx + car.vz * fz;
@@ -176,10 +186,88 @@
     return impact;
   }
 
+  // Approximate vertical dynamics on sampled terrain. The ground callback
+  // supplies world height or null. Momentum is carried over a crest or ledge;
+  // gravity takes over until the descending car crosses a drivable surface.
+  // This is an arcade approximation, not the original game physics.
+  function verticalStep(car, dt, ground, profile=profiles.medium, previousPosition=null) {
+    if(!(dt>0))return 0;
+    let height=ground(car.x,car.z,car.y);
+    // A vertical step too high to drive onto is a barrier, not a teleport up
+    // to a roof. Revert only this movement substep; no automatic backing.
+    if(car.grounded!==false && previousPosition && Number.isFinite(height) && height>car.y+.8){
+      car.x=previousPosition.x;car.z=previousPosition.z;car.vx=0;car.vz=0;car.speed=0;
+      height=ground(car.x,car.z,car.y);
+    }
+    const surface=Number.isFinite(height)?height:null;
+    let landing=0;
+    if(car.grounded!==false) {
+      const oldY=car.y, slopeVelocity=car.vy||0;
+      const predicted=oldY+slopeVelocity*dt-12*dt*dt;
+      const crest=slopeVelocity>1.5 && surface!==null && predicted>surface+.01;
+      const ledge=surface===null || surface<oldY-.35;
+      if(crest || ledge){
+        car.grounded=false;
+        // Carry the previous ground slope's vertical momentum across takeoff.
+        car.vy=slopeVelocity;
+      } else if(surface!==null) {
+        car.y=surface;
+        car.vy=(surface-oldY)/dt;
+        car.airborne=0;
+      }
+    }
+    if(car.grounded===false) {
+      const oldY=car.y, vy=car.vy||0;
+      car.y+=vy*dt-12*dt*dt;
+      car.vy=vy-24*dt;
+      // A rising ramp can move under an airborne car between substeps. Use
+      // the previous horizontal sample to detect that crossing without
+      // snapping a vehicle up through an overhead surface.
+      const previousGround=previousPosition?ground(previousPosition.x,previousPosition.z,oldY):null;
+      const crossedSlope=surface!==null && previousGround!==null && Number.isFinite(previousGround) &&
+        previousGround<=oldY+.06 && surface-oldY<=.8;
+      if(surface!==null && (oldY>=surface-.06 || crossedSlope) && car.y<=surface) {
+        landing=Math.max(0,-car.vy);
+        car.y=surface;car.vy=0;car.grounded=true;car.airborne=0;
+        if(landing>2){
+          car.bounce=Math.max(-.18,-landing*.025);
+          car.bounceVelocity=Math.min(1.8,landing*.13);
+          applyImpact(car,Math.max(0,landing-3),profile);
+        }
+      } else car.airborne=Math.max(0,surface===null?car.airborne||0:car.y-surface);
+    }
+    // Sample fore/aft and side-to-side beneath the body for visible slope and
+    // banking. Do not snap to a different level or tip toward nearby walls.
+    if(car.grounded!==false && surface!==null){
+      const f=car.footprint||{minX:-.8,maxX:.8,minZ:-1.6,maxZ:1.6};
+      const halfLength=Math.max(.7,Math.min(2,(f.maxZ-f.minZ)*.35));
+      const halfWidth=Math.max(.5,Math.min(1.1,(f.maxX-f.minX)*.35));
+      const fx=-Math.sin(car.angle),fz=-Math.cos(car.angle),rx=-Math.cos(car.angle),rz=Math.sin(car.angle);
+      const sample=(x,z)=>{const h=ground(x,z,car.y);return Number.isFinite(h)&&Math.abs(h-car.y)<2?h:car.y;};
+      const front=sample(car.x+fx*halfLength,car.z+fz*halfLength),back=sample(car.x-fx*halfLength,car.z-fz*halfLength);
+      const right=sample(car.x+rx*halfWidth,car.z+rz*halfWidth),left=sample(car.x-rx*halfWidth,car.z-rz*halfWidth);
+      const pitch=Math.max(-.45,Math.min(.45,Math.atan2(front-back,2*halfLength)));
+      const roll=Math.max(-.3,Math.min(.3,Math.atan2(right-left,2*halfWidth)));
+      const blend=1-Math.exp(-8*dt);
+      car.terrainPitch=(car.terrainPitch||0)+(pitch-(car.terrainPitch||0))*blend;
+      car.terrainRoll=(car.terrainRoll||0)+(roll-(car.terrainRoll||0))*blend;
+      // Project a modest gravity force along the sampled surface. This gives
+      // hills a physical effect without imposing a rigid speed limit.
+      if(!car.wrecked){
+        const gradeF=Math.max(-.6,Math.min(.6,(front-back)/(2*halfLength)));
+        const gradeR=Math.max(-.45,Math.min(.45,(right-left)/(2*halfWidth)));
+        car.vx-=(fx*gradeF+rx*gradeR)*8*dt;
+        car.vz-=(fz*gradeF+rz*gradeR)*8*dt;
+        car.speed=Math.hypot(car.vx,car.vz);
+      }
+    }
+    return landing;
+  }
+
   // The recovered model faces +Z, while the prototype's forward vector is -Z.
   function modelVertex(car, x, y, z) {
-    const roll = car.roll || 0, pivot = 0.35;
-    const pitch = car.pitch || 0;
+    const roll = (car.roll || 0)+(car.terrainRoll || 0), pivot = 0.35;
+    const pitch = (car.pitch || 0)+(car.terrainPitch || 0);
     const py = (y - pivot) * Math.cos(pitch) + z * Math.sin(pitch);
     z = z * Math.cos(pitch) - (y - pivot) * Math.sin(pitch);
     const tiltedX = x * Math.cos(roll) - py * Math.sin(roll);
@@ -188,7 +276,7 @@
     return [car.x + tiltedX * c + z * s, car.y + (car.bounce || 0) + tiltedY, car.z - tiltedX * s + z * c];
   }
 
-  const api = {profiles, createWalls, wallAt, carBlocked, drive, move, applyImpact, suspension, step, modelVertex};
+  const api = {profiles, createWalls, wallAt, carBlocked, drive, move, applyImpact, suspension, step, verticalStep, modelVertex};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrivingPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

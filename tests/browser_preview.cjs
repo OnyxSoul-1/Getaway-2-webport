@@ -62,6 +62,17 @@ async function main() {
       await page.selectOption('#map-select',name);
       await page.waitForFunction(n=>document.querySelector('#overlay').hidden && document.querySelector('#map-select').value===n && document.querySelector('#map-name').textContent===document.querySelector('#map-select').selectedOptions[0].textContent.toUpperCase(),name,{timeout:90000});
       assert.equal(await page.evaluate(()=>DrivingPhysics.carBlocked(walls,car,car.x,car.z)),false,`${name} has a clear spawn`);
+      const drive=await page.evaluate(()=>{
+        reset();let lowest=car.y;
+        for(let i=0;i<400;i++){
+          const previous={x:car.x,z:car.z};
+          DrivingPhysics.step(car,0,.025,DrivingPhysics.profiles.medium,walls,{});
+          DrivingPhysics.verticalStep(car,.025,ground,DrivingPhysics.profiles.medium,previous);
+          lowest=Math.min(lowest,car.y);
+        }
+        return {lowest,floor:fallbackLevel,y:car.y};
+      });
+      assert(Number.isFinite(drive.y)&&drive.lowest>=drive.floor-1,`${name} does not fall indefinitely through missing terrain`);
     }
     await page.selectOption('#vehicle','MonsterTruck');
     await page.waitForFunction(()=>activeCarId==='MonsterTruck' && car.footprint.maxZ>2,null,{timeout:30000});
@@ -79,6 +90,27 @@ async function main() {
     await page.waitForFunction(()=>document.querySelector('#health-label').textContent==='28%' && effects.particles.some(p=>p.type==='darkSmoke'),null,{timeout:30000});
     await page.click('#reset');
     assert.equal(await page.evaluate(()=>car.health),100,'reset restores vehicle health');
+
+    // Exercise the same ground sampling and vehicle step as the animation loop
+    // over a synthetic ramp and level landing area in the real browser.
+    const jumpResult=await page.evaluate(()=>{
+      const v=[-10,0,10,10,0,10,-10,0,0,10,0,0,-10,2.5,-10,10,2.5,-10,-10,2.5,-100,10,2.5,-100];
+      const ids=[0,2,1,1,2,3,2,4,3,3,4,5,4,6,5,5,6,7];
+      const buf=new ArrayBuffer(12+v.length*4+ids.length*4),d=new DataView(buf);
+      d.setUint32(0,0x504d3247,true);d.setUint32(4,v.length/3,true);d.setUint32(8,ids.length,true);
+      v.forEach((n,i)=>d.setFloat32(12+i*4,n,true));ids.forEach((n,i)=>d.setUint32(12+v.length*4+i*4,n,true));
+      upload(buf);Object.assign(car,{x:0,y:0,z:0,angle:0,vx:0,vz:-12,speed:12,vy:0,grounded:true,health:100,wrecked:false,damageCooldown:0});
+      let flew=false,landed=false,peak=0;
+      for(let i=0;i<125;i++){
+       const previous={x:car.x,z:car.z};
+       DrivingPhysics.step(car,0,.02,DrivingPhysics.profiles.medium,walls,{});
+       const impact=DrivingPhysics.verticalStep(car,.02,ground,DrivingPhysics.profiles.medium,previous);
+       if(!car.grounded){flew=true;peak=Math.max(peak,car.airborne);}
+       if(impact>0)landed=true;
+      }
+      return {flew,landed,peak};
+    });
+    assert(jumpResult.flew && jumpResult.landed && jumpResult.peak>.05, 'car launches from a ramp and lands under gravity');
 
     // The reference framing leaves the car below center, showing more road ahead.
     const framing=await page.evaluate(()=>{
@@ -99,6 +131,17 @@ async function main() {
       return {surface:ground(0,0,-6),fallback:first[1]};
     });
     assert(Math.abs(lowSurface.surface+6)<1e-6 && lowSurface.fallback<lowSurface.surface,'fallback floor does not hide below-zero map geometry');
+
+    // Fill only wholly empty cells: recovered surfaces must stay untouched.
+    const gapFill=await page.evaluate(()=>{
+      const verts=[-32,0,-8,-16,0,-8,-16,0,8,-32,0,8,32,0,-8,48,0,-8,48,0,8,32,0,8],ids=[0,1,2,0,2,3,4,5,6,4,6,7];
+      const buf=new ArrayBuffer(12+verts.length*4+ids.length*4),d=new DataView(buf);
+      d.setUint32(0,0x504d3247,true);d.setUint32(4,verts.length/3,true);d.setUint32(8,ids.length,true);
+      verts.forEach((x,i)=>d.setFloat32(12+i*4,x,true));ids.forEach((x,i)=>d.setUint32(12+verts.length*4+i*4,x,true));
+      upload(buf);
+      return {empty:emptyFillCells.has('0,0'),occupied:emptyFillCells.has('-2,0'),height:ground(8,4,0),count:fillVertices};
+    });
+    assert(gapFill.empty&&!gapFill.occupied&&gapFill.height===0&&gapFill.count>0,'placeholder fills empty cells without covering recovered geometry');
 
     // Build a small test scene and exercise the same depth/stencil drawing
     // sequence at four chase headings. Read back pixels so an open road cannot
