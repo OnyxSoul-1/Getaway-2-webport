@@ -17,7 +17,7 @@ const gl = {
   useProgram(){},getAttribLocation:(_,name)=>name==='position'?0:1,getUniformLocation:(_,name)=>name,
   createVertexArray:()=>({}),bindVertexArray(){},createBuffer:()=>({}),bindBuffer(){},bufferData(){},
   enableVertexAttribArray(){},disableVertexAttribArray(){},vertexAttribPointer(){},deleteVertexArray(){},deleteBuffer(){},
-  enable(){},depthFunc(){},depthMask(){},viewport(){},clearColor(){},clear(){},uniformMatrix4fv(){},uniform3f(){},uniform1i(name,v){if(name==='usePalette')paletteSelections.push(v)},drawElements(){},drawArrays(){},
+  enable(){},disable(){},blendFunc(){},depthFunc(){},depthMask(){},colorMask(){},stencilMask(){},stencilFunc(){},stencilOp(){},uniform1f(){},viewport(){},clearColor(){},clear(){},uniformMatrix4fv(){},uniform3f(){},uniform1i(name,v){if(name==='usePalette')paletteSelections.push(v)},drawElements(){},drawArrays(){},
   createTexture:()=>({}),bindTexture(){},pixelStorei(){},texImage2D(){},texParameteri(){},activeTexture(){}
 };
 const elements = {};
@@ -36,7 +36,7 @@ const sandbox = {
   document:{querySelector:el,querySelectorAll:()=>[]},
   window:{addEventListener(type,fn){listeners['window:'+type]=fn;}},
   console,devicePixelRatio:1,Math,Map,Number,Float32Array,Uint32Array,DataView,ArrayBuffer,Error,Blob,Image:class {set src(value){this.onload();}},
-  GameControls:require('../game/controls.js'),DrivingEffects:require('../game/effects.js'),DrivingPhysics:require('../game/physics.js'),ChaseCamera:require('../game/camera.js'),
+  ChunkGrid:require('../game/chunks.js'),GameControls:require('../game/controls.js'),DrivingEffects:require('../game/effects.js'),DrivingPhysics:require('../game/physics.js'),ChaseCamera:require('../game/camera.js'),
   URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
   requestAnimationFrame:fn=>{nextFrame=fn;},fetch:async(url)=>{requested.push(url);return {ok:true,arrayBuffer:async()=>bytes};}
 };
@@ -53,6 +53,10 @@ setImmediate(()=>{
   nextFrame(66);nextFrame(116);
   assert(Number(el('#speed').textContent)>0,'car should accelerate without input');
   const viewBefore = vm.runInContext('Array.from(matrix())', context);
+  assert.equal(viewBefore[8],0,'camera looks along the world Z axis rather than diagonally');
+  assert.notEqual(viewBefore[11],0,'camera uses perspective projection');
+  const expectedFocal=1/Math.tan(40*Math.PI/360);
+  assert(Math.abs(viewBefore[0]-(expectedFocal/(1200/800)))<1e-5,'camera uses a 40 degree vertical FOV');
   vm.runInContext('car.angle += Math.PI', context);
   assert.deepEqual(vm.runInContext('Array.from(matrix())', context), viewBefore,
     'camera orientation and position must not turn with the car');

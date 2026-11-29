@@ -1,4 +1,4 @@
-// Fixed-orientation orthographic chase camera. Positions are in map units.
+// Fixed-orientation perspective chase camera. Positions are in map units.
 (function (root) {
   'use strict';
   function reset(car) {
@@ -6,7 +6,7 @@
   }
   function update(camera, car, dt, impact = 0) {
     const speed = Math.hypot(car.vx, car.vz);
-    const ahead = 4 * Math.min(speed / 12, 1);
+    const ahead = 6 * Math.min(speed / 15, 1);
     const tx = car.x + (speed > 0.01 ? car.vx / speed * ahead : 0);
     const tz = car.z + (speed > 0.01 ? car.vz / speed * ahead : 0);
     const follow = 1 - Math.exp(-4 * dt);

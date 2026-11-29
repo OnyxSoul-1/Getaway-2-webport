@@ -10,11 +10,11 @@
   e.marks=e.marks.filter(m=>m.life>0);
   const fx=-Math.sin(car.angle),fz=-Math.cos(car.angle),rx=Math.cos(car.angle),rz=-Math.sin(car.angle);
   const lateral=Math.abs(car.vx*fz-car.vz*fx);
-  const drifting=car.speed>8&&lateral>3;
+  const drifting=car.speed>8&&(lateral>2 || Math.abs(car.roll||0)>.045);
   const rear=[[-.65,0],[.65,0]].map(([side])=>[car.x-fx*1.45+rx*side,car.y+.04,car.z-fz*1.45+rz*side]);
   if(drifting&&e.last){for(let i=0;i<2;i++){const a=e.last[i],b=rear[i];if(Math.hypot(a[0]-b[0],a[2]-b[2])<3)e.marks.push({a,b,life:8});}}
   e.last=drifting?rear:null;e.emit-=dt;
-  if(drifting&&e.emit<=0){e.emit=.12;for(const r of rear)e.particles.push({x:r[0],y:r[1]+.2,z:r[2],vx:-car.vx*.08,vy:1.1,vz:-car.vz*.08,life:.8,max:.8,type:'smoke'});}
+  if(drifting&&e.emit<=0){e.emit=.08;for(const r of rear)e.particles.push({x:r[0],y:r[1]+.25,z:r[2],vx:-car.vx*.08,vy:.8,vz:-car.vz*.08,life:1.2,max:1.2,type:'smoke'});}
   if(impact>3){for(let i=0;i<4;i++)e.particles.push({x:car.x+fx*1.7,y:car.y+.4,z:car.z+fz*1.7,vx:-fx*(2+i*.4)+rx*(i-1.5),vy:2+i*.3,vz:-fz*(2+i*.4)+rz*(i-1.5),life:.35,max:.35,type:'spark'});}
   if(e.marks.length>220)e.marks.splice(0,e.marks.length-220);
   if(e.particles.length>80)e.particles.splice(0,e.particles.length-80);

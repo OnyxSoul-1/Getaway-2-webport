@@ -21,9 +21,10 @@
       const length = Math.hypot(nx, ny, nz);
       const minY = Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
       const maxY = Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
-      // The source mesh is not annotated with obstacle types: even low vertical
-      // pieces can be walls or fence rails and must not be dropped by height.
-      if (length < 1e-6 || Math.abs(ny) / length > 0.5 || maxY - minY < 0.05) continue;
+      // Road/paint/curb side faces often have vertical normals but only a few
+      // centimetres of height; exclude them as well as horizontal surfaces.
+      // Without scene object metadata this cannot identify every small prop.
+      if (length < 1e-6 || Math.abs(ny) / length > 0.3 || maxY - minY < 0.3) continue;
       const x0 = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / CELL);
       const x1 = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / CELL);
       const z0 = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / CELL);
@@ -40,6 +41,11 @@
 
   function wallAt(walls, x, y, z, radius = RADIUS) {
     if (!walls) return false;
+    if (walls.grid) {
+      for (const tile of walls.gridApi.candidates(walls.grid,x,z,radius))
+        if (wallAt(walls.base,x-tile.ox,y,z-tile.oz,radius)) return true;
+      return false;
+    }
     const {vertices, indices, cells} = walls;
     const candidates = new Set();
     for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
@@ -52,7 +58,7 @@
       // Clip each triangle to the car's height range then test its projected
       // polygon. This catches fence rails between the old single-height slice.
       let poly = points.map(p=>[vertices[p],vertices[p+1],vertices[p+2]]);
-      for (const [height,keepAbove] of [[y+0.08,true],[y+1.35,false]]) {
+      for (const [height,keepAbove] of [[y+0.4,true],[y+1.35,false]]) {
         const out=[];
         for(let j=0;j<poly.length;j++){
           const a=poly[j], b=poly[(j+1)%poly.length];
