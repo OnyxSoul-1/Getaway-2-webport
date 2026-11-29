@@ -36,6 +36,7 @@ const sandbox = {
   document:{querySelector:el,querySelectorAll:()=>[]},
   window:{addEventListener(type,fn){listeners['window:'+type]=fn;}},
   console,devicePixelRatio:1,Math,Map,Number,Float32Array,Uint32Array,DataView,ArrayBuffer,Error,Blob,Image:class {set src(value){this.onload();}},
+  DrivingPhysics:require('../game/physics.js'),
   URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
   requestAnimationFrame:fn=>{nextFrame=fn;},fetch:async(url)=>{requested.push(url);return {ok:true,arrayBuffer:async()=>bytes};}
 };

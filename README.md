@@ -44,6 +44,7 @@ python3 tools/pvr_to_png.py /tmp/car-palette.pvr .cache/research/palette-car.png
 python3 tools/pvr_to_png.py /tmp/particles.pvr /tmp/particles.png
 python3 -m unittest discover -s tests -v
 node tests/smoke_game.cjs  # mocked WebGL, not a real-browser test
+node tests/physics.cjs
 ```
 
 ## Driving experiment
@@ -64,9 +65,11 @@ exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
-in flat colors. There is no obstacle collision, traffic, police, missions, save
-system, or unlocks. Ground following and tile transforms are approximations, and
-some scene data may be missing. There is no offline install or service worker;
+in flat colors. Prototype wall collisions are inferred from visible vertical
+triangles: they are approximate, can miss or misidentify obstacles, and are not
+the original collision or damage system. There is no traffic, police, missions,
+progress save system, or unlocks. Ground following and tile transforms are
+approximations, and some scene data may be missing. There is no offline install or service worker;
 the included files must be served locally to run without internet.
 
 The BAR reader understands the index of the examined version 1 archives. It

@@ -1,8 +1,19 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>Getaway 2 · Driving research</title><link rel="stylesheet" href="game.css"></head><body>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><title>Getaway 2 · Driving prototype</title><link rel="stylesheet" href="game.css"></head>
+<body>
 <canvas id="world" aria-label="Experimental driving prototype"></canvas>
-<div class="frame"><header><div class="logo">GETAWAY <b>2</b><small>PORT RESEARCH</small></div><div class="badge"><i></i> EXPERIMENTAL BUILD</div></header>
-<div class="hud"><div class="eyebrow">MAP RESEARCH / 01</div><h1>Small<span>Town.</span></h1><p>Drive through recovered map geometry.</p><div class="rule"></div><div class="stats"><div><small>LOCATION</small><strong id="location">—</strong></div><div><small>SPEED</small><strong><span id="speed">0</span><em> KM/H</em></strong></div></div></div>
-<div class="research"><strong>NOT THE ORIGINAL GAME YET</strong><span id="car-status">Placeholder car</span><span>Experimental palette colors · some materials incorrect. No collisions, traffic or missions yet.</span><a href="../viewer/">OPEN MODEL LAB ↗</a></div>
-<div class="bottom"><div class="hint"><strong>CONTROLS</strong><span>W / ↑ Accelerate &nbsp; S / ↓ Reverse &nbsp; A D / ← → Steer</span></div><div class="actions"><button id="reset">↺ RESET</button><a id="save-map" download="smalltown.g2map" hidden>↓ SAVE MAP</a><label for="mapfile">↑ LOAD MAP</label><input id="mapfile" type="file" accept=".g2map,application/octet-stream"></div></div>
-<div class="touch"><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button><span></span><button data-key="reverse" aria-label="Reverse">▼</button><button data-key="forward" aria-label="Accelerate">▲</button></div></div>
-<div class="overlay" id="overlay"><div><div class="eyebrow">GETAWAY 2 / PORT RESEARCH</div><h2 id="message">Loading map…</h2><p id="detail">Preparing experimental geometry.</p><label for="mapfile" id="load-help" hidden>CHOOSE A MAP FILE</label></div></div><script src="game.js"></script></body></html>
+<div class="frame">
+  <header class="topbar">
+    <div class="logo">GETAWAY <b>2</b><small>DRIVING PROTOTYPE</small></div>
+    <div class="speedometer"><div><small>SPEED</small><strong id="speed">0</strong></div><span>KM/H</span></div>
+  </header>
+  <div class="map-label"><span class="status-dot"></span><div><strong>SMALLTOWN</strong><small>RECOVERED MAP · PROTOTYPE</small></div></div>
+  <div class="research"><span id="car-status">Placeholder car</span><span>Approximate collisions · no police or missions yet</span><a href="../viewer/">MODEL LAB ↗</a></div>
+  <div class="bottom">
+    <div class="hint"><strong>DRIVE</strong><span>W / ↑ Accelerate &nbsp; S / ↓ Brake / reverse &nbsp; A D / ← → Steer</span><small>POSITION <span id="location">—</span></small></div>
+    <div class="actions"><button id="reset" type="button">↺ RESET</button><a id="save-map" download="smalltown.g2map" hidden>↓ SAVE MAP</a><label for="mapfile">↑ LOAD MAP</label><input id="mapfile" type="file" accept=".g2map,application/octet-stream"></div>
+  </div>
+  <div class="touch"><div class="touch-group"><button data-key="left" aria-label="Steer left">◀</button><button data-key="right" aria-label="Steer right">▶</button></div><div class="touch-group"><button data-key="reverse" aria-label="Brake or reverse">▼</button><button data-key="forward" aria-label="Accelerate">▲</button></div></div>
+</div>
+<div class="overlay" id="overlay"><div><div class="eyebrow">GETAWAY 2 / PORT RESEARCH</div><h2 id="message">Loading map…</h2><p id="detail">Preparing experimental geometry.</p><label for="mapfile" id="load-help" hidden>CHOOSE A MAP FILE</label></div></div>
+<script src="physics.js"></script><script src="game.js"></script></body></html>
