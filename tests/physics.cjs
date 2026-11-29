@@ -28,15 +28,15 @@ assert(front[2]<0,'front points forward');
 for (const [name, profile] of Object.entries(physics.profiles)) {
   let driver={x:0,y:0,z:0,angle:0,speed:0,vx:0,vz:0,roll:0};
   for(let i=0;i<200;i++)physics.drive(driver,0,.05,profile);
-  assert(Math.abs(driver.speed*3.6-profile.maxKmh)<1e-7, `${name} reaches its exact speed tier`);
+  assert(driver.speed>20 && driver.speed<45, `${name} settles into an arcade cruising pace`);
   physics.drive(driver,1,.05,profile);
   assert(driver.angle>0 && driver.vz<0 && driver.vx<0, 'turning retains forward momentum');
-  assert(driver.roll<0, 'body leans while steering');
+  assert(driver.roll>0, 'body leans outward while steering');
   const forward=[-Math.sin(driver.angle),-Math.cos(driver.angle)];
   assert(Math.abs(driver.vx*forward[1]-driver.vz*forward[0])>0.01, 'movement direction lags facing angle');
   for(let i=0;i<60;i++) {
     physics.drive(driver,1,.05,profile);
-    assert(driver.speed*3.6<=profile.maxKmh+1e-8, 'speed cap applies during drifts');
+    assert(Number.isFinite(driver.speed) && driver.speed<55, 'handling stays bounded during drifts');
   }
   assert(driver.speed>10 && Number.isFinite(driver.speed),'sustained turning remains controlled');
 }
@@ -48,7 +48,7 @@ for(let i=0;i<100;i++)physics.step(stopped,0,.05,physics.profiles.medium,null,{r
 assert(stopped.vz>0 && stopped.speed<=6.000001,'both-steer reverse goes backward');
 let switched={x:0,y:0,z:0,angle:0,vx:20,vz:-30,speed:36,roll:0};
 physics.step(switched,0,.05,physics.profiles.slow,null,{});
-assert(Math.hypot(switched.vx,switched.vz)*3.6<=65+1e-8,'changing tier clamps total velocity immediately');
+assert(Math.hypot(switched.vx,switched.vz)>20,'switching handling does not impose a hard speed clamp');
 const tilted=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:.1},1,1,0);
 const level=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:0},1,1,0);
 assert(tilted[1]>level[1], 'roll affects the rendered car body');
@@ -57,11 +57,26 @@ let target={x:10,y:0,z:0,vx:30,vz:0,airborne:0};
 camera.update(c,target,.05);
 assert(c.x>0 && c.x<10,'camera follows with lag');
 for(let i=0;i<100;i++)camera.update(c,target,.05);
-assert(c.x>15.9&&c.x<16.1,'camera leads in velocity direction');
+assert(c.x>14.1&&c.x<14.3 && c.z< -1.7,'camera leads in both travel and facing directions');
 assert(c.zoom>1.1&&c.zoom<1.14,'camera zooms at speed');
 camera.update(c,target,.01,25);assert(c.shake>0,'heavy collision shakes camera');
 for(let i=0;i<100;i++)camera.update(c,target,.05);
 assert(c.shake<.001,'shake decays');
 const jump=camera.reset(target);camera.update(jump,{...target,vx:0,airborne:3},1);
 assert(jump.zoom>1.1,'airborne height contributes to zoom when supplied');
+const lightImpact={health:100},heavyImpact={health:100};
+physics.applyImpact(lightImpact,20,physics.profiles.fast);physics.applyImpact(heavyImpact,20,physics.profiles.slow);
+assert(lightImpact.health<heavyImpact.health,'heavier handling takes less damage from the same impact');
+const crash={x:0,y:0,z:0,angle:0,vx:0,vz:-30,speed:30,health:100};
+physics.step(crash,0,.2,physics.profiles.medium,walls,{});
+assert(crash.health<100,'collision step applies damage');
+const damage={health:100,bounce:0,bounceVelocity:0};
+physics.applyImpact(damage,24,physics.profiles.fast);
+assert(damage.health<100 && damage.bounceVelocity>0,'heavy impact damages and jolts suspension');
+const afterHit=damage.health;physics.applyImpact(damage,24,physics.profiles.fast);
+assert.equal(damage.health,afterHit,'collision cooldown prevents repeated damage in one impact');
+for(let i=0;i<100;i++)physics.suspension(damage,.02);
+assert(Math.abs(damage.bounce)<.001,'suspension settles');
+physics.applyImpact(damage,1000,physics.profiles.fast);assert(damage.wrecked,'severe damage wrecks the car');
+let dead={...damage,vx:10,vz:4,speed:11,angle:0};physics.step(dead,0,.05,physics.profiles.fast,null,{});assert.equal(dead.speed,0,'wreck does not auto-accelerate');
 console.log('Prototype physics and camera tests passed.');

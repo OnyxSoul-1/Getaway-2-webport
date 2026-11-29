@@ -13,7 +13,8 @@ from .pxc_mesh import meshes_from_pxc
 
 ROSTER = [('50sCruiser','50s Cruiser','medium'), ('90sSedan','90s Sedan','medium'),
           ('Ambulance','Ambulance','slow'), ('AmericanTruck','American Truck','slow'),
-          ('Beamer','Beamer','fast'), ('Bigwing','Bigwing','fast')]
+          ('Beamer','Beamer','fast'), ('Bigwing','Bigwing','fast'),
+          ('Taxi','Taxi','medium')]
 
 def parts_for(data):
     meshes, _ = meshes_from_pxc(data, with_offsets=True, with_uv=True)

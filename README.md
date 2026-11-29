@@ -66,17 +66,19 @@ primary keys. Space, W, up, and the touch item button report that no item is
 available; power-ups are not implemented. Settings are stored locally when
 browser storage is available.
 
-The selector offers six experimentally recovered vehicles; each defaults to
-one of the approximate handling profiles: slow (65 km/h), medium (95 km/h),
-or fast (125 km/h). Profiles can also be selected separately. These assignments
-are not recovered game stats, and this is not the full original roster.
+The selector offers seven experimentally recovered vehicles; each defaults to
+an approximate heavy, balanced, or sport handling profile. Engine force and
+drag determine the cruising pace rather than a fixed speed cap. Profiles can
+also be selected separately. In Controls, choose experimental paint colors or a
+police-style paint and flashing roof lights. These assignments and effects are
+not recovered game stats or liveries, and this is not the full original roster.
 After a prolonged head-on obstruction, the car automatically backs up briefly.
 Reset returns to the starting position. **Save map** and **Load map** are optional. Files chosen in the browser are not uploaded to a server. When
 served locally, no online game service is needed. Reproducing the files in
 `.cache/research` is optional research and does not change the bundled assets.
 
 This is a geometry and input experiment, **not the original game**. Body and
-wheel geometry for six cars has been recovered; their handling is a placeholder
+wheel geometry for seven cars has been recovered; their handling is a placeholder
 and appearance and transforms are not fully verified. New
 exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
@@ -89,9 +91,12 @@ near-vertical triangles; low curb and road-marking edges are excluded. They are
 approximate, can miss or misidentify obstacles, and are not the original
 collision or damage system. The flattened map lacks the metadata needed to
 distinguish breakable props from solid walls. Glancing collisions retain
-momentum; hard impacts shake the camera. Wheels, body tilt, skid marks, smoke,
-and sparks are prototype animations. Camera zoom supports an airborne height
-if supplied, but there is no jump simulation.
+momentum; hard impacts shake the camera and reduce vehicle health, with simple
+body deformation, wheel wobble and engine smoke at low health. Wrecked vehicles
+can be restarted with Reset. Wheels, body tilt, skid marks, smoke, and sparks
+are prototype animations; separate detachable panels have not been recovered.
+Camera zoom supports an airborne height if supplied, but there is no jump
+simulation or landing effects.
 
 The prototype repeats the recovered SmallTown mesh in a moving 3×3 chunk grid,
 with plain asphalt connector strips filling gaps between copies. Collisions and
