@@ -1,0 +1,7 @@
+[build]
+  command = "python3 scripts/build_preview.py"
+  publish = "build/netlify"
+
+[build.environment]
+  NODE_VERSION = "22"
+  PYTHON_VERSION = "3.11"

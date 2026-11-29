@@ -1,10 +1,16 @@
-// Fixed-orientation perspective chase camera. Positions are in map units.
+// Elevated chase camera. Heading uses the same convention as the vehicle:
+// zero faces -Z. Positions are in map units, angles in radians.
 (function (root) {
   'use strict';
   function reset(car) {
-    return {x:car.x, y:car.y, z:car.z, zoom:1, shake:0, time:0};
+    return {x:car.x, y:car.y, z:car.z, yaw:car.angle || 0, zoom:1, shake:0, time:0};
   }
   function update(camera, car, dt, impact = 0) {
+    const heading = car.angle || 0;
+    // Shortest angular arc prevents a full spin when heading wraps at ±π.
+    const difference = Math.atan2(Math.sin(heading-camera.yaw),Math.cos(heading-camera.yaw));
+    camera.yaw += difference * (1 - Math.exp(-5.5 * dt));
+    camera.yaw = Math.atan2(Math.sin(camera.yaw),Math.cos(camera.yaw));
     const speed = Math.hypot(car.vx, car.vz);
     const ahead = 6 * Math.min(speed / 15, 1);
     // Blend travel direction with facing direction to anticipate drifts.
@@ -25,7 +31,16 @@
   function offset(camera) {
     return [Math.sin(camera.time * 39) * camera.shake, Math.sin(camera.time * 51) * camera.shake * 0.65, Math.cos(camera.time * 43) * camera.shake];
   }
-  const api = {reset, update, offset};
+  function pose(camera) {
+    const shake=offset(camera);
+    const target=[camera.x+shake[0],camera.y+shake[1],camera.z+shake[2]];
+    // A fixed ~52° pitch while yaw follows the car; shake translates both
+    // eye and target so impact does not accidentally rotate the camera.
+    const distance=20.65*camera.zoom;
+    return {target,eye:[target[0]+Math.sin(camera.yaw)*distance,
+      target[1]+26.5*camera.zoom,target[2]+Math.cos(camera.yaw)*distance]};
+  }
+  const api = {reset, update, offset, pose};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ChaseCamera = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
