@@ -4,11 +4,12 @@
   'use strict';
   const CELL = 16;
   const RADIUS = 0.85;
-  // Profiles tune the single recovered car, not separate unlocked car models.
+  // Approximate arcade handling. Engine force and drag produce a natural
+  // cruising pace without a hard velocity cap. These are not original stats.
   const profiles = Object.freeze({
-    slow: Object.freeze({maxKmh:65, acceleration:12, grip:4.3, turn:1.05}),
-    medium: Object.freeze({maxKmh:95, acceleration:19, grip:3.2, turn:1.25}),
-    fast: Object.freeze({maxKmh:125, acceleration:25, grip:2.4, turn:1.45})
+    slow: Object.freeze({engine:14, drag:.53, grip:4.0, turn:1.0, mass:2.0}),
+    medium: Object.freeze({engine:21, drag:.70, grip:3.0, turn:1.3, mass:1.25}),
+    fast: Object.freeze({engine:27, drag:.72, grip:2.25, turn:1.48, mass:0.9})
   });
 
   function createWalls(vertices, indices) {
@@ -95,20 +96,21 @@
     const forward = car.vx * fx + car.vz * fz;
     const lateralX = car.vx - forward * fx, lateralZ = car.vz - forward * fz;
     const approach=(value,target,amount)=>value<target?Math.min(value+amount,target):Math.max(value-amount,target);
-    const target = brake ? 0 : backing ? -6 : profile.maxKmh / 3.6;
-    const nextForward = approach(forward,target,(brake ? 34 : backing ? 20 : profile.acceleration)*dt);
+    let nextForward;
+    if(brake) nextForward = approach(forward,0,34*dt);
+    else if(backing) nextForward = approach(forward,-6,20*dt);
+    else {
+      const damping=Math.exp(-profile.drag*dt);
+      nextForward = forward*damping + profile.engine*(1-damping)/profile.drag;
+    }
     const grip = Math.exp(-(brake ? 7 : profile.grip) * dt);
     car.vx = fx * nextForward + lateralX * grip;
     car.vz = fz * nextForward + lateralZ * grip;
     if(brake && Math.hypot(car.vx,car.vz)<0.05) car.vx=car.vz=0;
-    // Clamp the full world-space velocity, including lateral drift.
-    const limit = profile.maxKmh / 3.6;
-    const actual = Math.hypot(car.vx, car.vz);
-    if (actual > limit) { car.vx *= limit / actual; car.vz *= limit / actual; }
     car.speed = Math.hypot(car.vx, car.vz);
-    const desiredRoll = -steer * Math.min(speed / 15, 1) * 0.09;
+    const desiredRoll = steer * Math.min(speed / 15, 1) * 0.09;
     car.roll = (car.roll || 0) + (desiredRoll - (car.roll || 0)) * (1 - Math.exp(-7 * dt));
-    const pitch = brake ? -0.07 : (!backing && forward < target - 0.5 ? 0.025 : 0);
+    const pitch = brake ? -0.07 : (!backing && nextForward > forward + .01 ? 0.035 : 0);
     car.pitch = (car.pitch || 0) + (pitch-(car.pitch || 0))*(1-Math.exp(-6*dt));
   }
 
@@ -139,13 +141,29 @@
 
   // Automatic driving needs an escape from a dead-on wall even though there
   // is no reverse control: back off briefly, then resume forward acceleration.
-  function step(car, steer, dt, profile, walls, input = {}) {
+  function applyImpact(car, impact, profile) {
+    if(car.health===undefined)car.health=100;
+    if(impact>4 && !(car.damageCooldown>0)) {
+      car.health=Math.max(0,car.health-(impact-4)*1.3/(profile?.mass||1));
+      car.damageCooldown=.45;
+      car.bounceVelocity=Math.min(2.2,(car.bounceVelocity||0)+impact*.05);
+      if(car.health===0)car.wrecked=true;
+    }
+  }
+  function suspension(car,dt) {
+    const y=car.bounce||0,v=car.bounceVelocity||0;
+    car.bounceVelocity=v+(-45*y-10*v)*dt;
+    car.bounce=Math.max(-.18,Math.min(.22,y+car.bounceVelocity*dt));
+    car.damageCooldown=Math.max(0,(car.damageCooldown||0)-dt);
+  }
+  function step(car, steer, dt, profile = profiles.medium, walls, input = {}) {
+    if(car.wrecked){car.vx=car.vz=car.speed=0;suspension(car,dt);return 0;}
     const backing = !!input.reverse || (!input.brake && (car.backing || 0) > 0);
     const previousAngle = car.angle;
     drive(car, steer, dt, profile, backing, !!input.brake);
-    // Do not allow a turn to swing the nose through a wall.
     if (carBlocked(walls, car, car.x, car.z)) car.angle = previousAngle;
     const impact = move(car, dt, walls);
+    applyImpact(car,impact,profile);suspension(car,dt);
     if (input.brake || input.reverse) { car.backing = 0; car.blocked = 0; }
     else if (backing) { car.backing = Math.max(0, car.backing - dt); car.blocked = 0; }
     else if (impact > 0 && car.speed < 1.5) {
@@ -164,10 +182,10 @@
     const tiltedX = x * Math.cos(roll) - py * Math.sin(roll);
     const tiltedY = pivot + x * Math.sin(roll) + py * Math.cos(roll);
     const c = Math.cos(car.angle + Math.PI), s = Math.sin(car.angle + Math.PI);
-    return [car.x + tiltedX * c + z * s, car.y + tiltedY, car.z - tiltedX * s + z * c];
+    return [car.x + tiltedX * c + z * s, car.y + (car.bounce || 0) + tiltedY, car.z - tiltedX * s + z * c];
   }
 
-  const api = {profiles, createWalls, wallAt, drive, move, step, modelVertex};
+  const api = {profiles, createWalls, wallAt, drive, move, applyImpact, suspension, step, modelVertex};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrivingPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

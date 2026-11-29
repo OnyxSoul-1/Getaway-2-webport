@@ -7,8 +7,10 @@
   function update(camera, car, dt, impact = 0) {
     const speed = Math.hypot(car.vx, car.vz);
     const ahead = 6 * Math.min(speed / 15, 1);
-    const tx = car.x + (speed > 0.01 ? car.vx / speed * ahead : 0);
-    const tz = car.z + (speed > 0.01 ? car.vz / speed * ahead : 0);
+    // Blend travel direction with facing direction to anticipate drifts.
+    const fx=-Math.sin(car.angle||0), fz=-Math.cos(car.angle||0);
+    const tx = car.x + (speed > 0.01 ? (car.vx / speed*.7+fx*.3) * ahead : 0);
+    const tz = car.z + (speed > 0.01 ? (car.vz / speed*.7+fz*.3) * ahead : 0);
     const follow = 1 - Math.exp(-4 * dt);
     camera.x += (tx - camera.x) * follow;
     camera.y += (car.y - camera.y) * follow;

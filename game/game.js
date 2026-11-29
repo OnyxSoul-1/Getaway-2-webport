@@ -14,8 +14,10 @@ function refreshBindings(){for(const action of Object.keys(bindings))document.qu
 refreshBindings();
 let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0;
 const palettes={map:null,car:null};
-const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0};
-let camera=ChaseCamera.reset(car), roster=[], carRequest=0, itemHeld=false, itemNotice=0, effects=DrivingEffects.create();
+const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0,health:100,wrecked:false,bounce:0,bounceVelocity:0,damageCooldown:0};
+let camera=ChaseCamera.reset(car), roster=[], carRequest=0, itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
+const bodyPalette={'50sCruiser':[123/255,202/255,1], '90sSedan':[31/255,81/255,100/255], Ambulance:[1,1,1],AmericanTruck:[243/255,139/255,36/255],Beamer:[188/255,188/255,188/255],Bigwing:[232/255,162/255,239/255],Taxi:[231/255,182/255,1/255]};
+const paintColors={red:[1,.12,.10],yellow:[1,.78,.06],blue:[.04,.55,1],police:[.92,.94,.96]};
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
 function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function initGL(){
@@ -23,9 +25,11 @@ function initGL(){
  in vec3 position; in vec2 texcoord; uniform mat4 viewProjection; uniform vec3 worldOffset; out vec3 worldPosition; out vec2 uv;
  void main(){worldPosition=position+worldOffset;uv=texcoord;gl_Position=viewProjection*vec4(worldPosition,1.0);}`));
  gl.attachShader(p,shader(gl.FRAGMENT_SHADER,`#version 300 es
- precision highp float; in vec3 worldPosition; in vec2 uv; uniform vec3 baseColor; uniform bool usePalette; uniform bool xray; uniform bool outline; uniform bool occluderPass; uniform float occluderFloor; uniform float opacity; uniform sampler2D palette; out vec4 color;
- void main(){if(occluderPass && worldPosition.y < occluderFloor)discard;if(xray){color=outline?vec4(.02,.16,.22,1.):vec4(.18,.9,1.,1.);return;}vec3 n=normalize(cross(dFdx(worldPosition),dFdy(worldPosition)));float light=.53+.47*abs(dot(n,normalize(vec3(.35,.85,.4))));vec3 albedo=usePalette?texture(palette,uv).rgb:baseColor;color=vec4(albedo*light,opacity);}`));
- gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);return {program:p,position:gl.getAttribLocation(p,'position'),uv:gl.getAttribLocation(p,'texcoord'),vp:gl.getUniformLocation(p,'viewProjection'),color:gl.getUniformLocation(p,'baseColor'),usePalette:gl.getUniformLocation(p,'usePalette'),palette:gl.getUniformLocation(p,'palette'),xray:gl.getUniformLocation(p,'xray'),outline:gl.getUniformLocation(p,'outline'),offset:gl.getUniformLocation(p,'worldOffset'),occluder:gl.getUniformLocation(p,'occluderPass'),occluderFloor:gl.getUniformLocation(p,'occluderFloor'),opacity:gl.getUniformLocation(p,'opacity')};
+ precision highp float; in vec3 worldPosition; in vec2 uv; uniform vec3 baseColor; uniform bool usePalette; uniform bool xray; uniform bool outline; uniform bool occluderPass; uniform float occluderFloor; uniform float opacity; uniform bool recolor; uniform vec3 paintSource; uniform vec3 paintColor; uniform bool policePaint; uniform float carHeight; uniform sampler2D palette; out vec4 color;
+ void main(){if(occluderPass && worldPosition.y < occluderFloor)discard;if(xray){color=outline?vec4(.02,.16,.22,1.):vec4(.18,.9,1.,1.);return;}vec3 n=normalize(cross(dFdx(worldPosition),dFdy(worldPosition)));float light=.53+.47*abs(dot(n,normalize(vec3(.35,.85,.4))));vec3 albedo=usePalette?texture(palette,uv).rgb:baseColor;
+ if(recolor && distance(albedo,paintSource)<.065){albedo=paintColor;if(policePaint && worldPosition.y-carHeight<.75)albedo=vec3(.035,.05,.07);}
+ color=vec4(albedo*light,opacity);}`));
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);return {program:p,position:gl.getAttribLocation(p,'position'),uv:gl.getAttribLocation(p,'texcoord'),vp:gl.getUniformLocation(p,'viewProjection'),color:gl.getUniformLocation(p,'baseColor'),usePalette:gl.getUniformLocation(p,'usePalette'),palette:gl.getUniformLocation(p,'palette'),xray:gl.getUniformLocation(p,'xray'),outline:gl.getUniformLocation(p,'outline'),offset:gl.getUniformLocation(p,'worldOffset'),occluder:gl.getUniformLocation(p,'occluderPass'),occluderFloor:gl.getUniformLocation(p,'occluderFloor'),opacity:gl.getUniformLocation(p,'opacity'),recolor:gl.getUniformLocation(p,'recolor'),paintSource:gl.getUniformLocation(p,'paintSource'),paintColor:gl.getUniformLocation(p,'paintColor'),policePaint:gl.getUniformLocation(p,'policePaint'),carHeight:gl.getUniformLocation(p,'carHeight')};
 }
 let program;
 function usePalette(texture, hasUv){
@@ -101,7 +105,7 @@ function drawSeams(chunks){
  for(const c of chunks){gl.uniform3f(program.offset,c.ox,0,c.oz);gl.uniform3f(program.color,.32,.35,.35);gl.drawArrays(gl.TRIANGLES,0,seamVertices);gl.uniform3f(program.color,.72,.70,.53);gl.drawArrays(gl.TRIANGLES,seamVertices,seamLines);}
  gl.uniform3f(program.offset,0,0,0);
 }
-function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
+function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.health=100;car.wrecked=false;car.bounce=0;car.bounceVelocity=0;car.damageCooldown=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
 function box(out,x0,y0,z0,x1,y1,z1){const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],ids=[0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2];for(const i of ids)out.push(p[i]);}
 const carShape=[];box(carShape,-.8,.22,-1.6,.8,.85,1.6);box(carShape,-.62,.85,-.65,.62,1.35,.85);
 function renderCar(xray=false, outline=false){
@@ -111,8 +115,11 @@ function renderCar(xray=false, outline=false){
  for(let i=0;i<v.length;i+=3){
   let x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];
   const part=carGeometry?.vertexParts?.[i/3];
+  const damage=1-(car.health??100)/100;
+  if(part?.name==='body'&&damage>0 && z>0.5){const dent=damage*Math.min(1,(z-.5)/1.5);z-=dent*.22;y-=dent*.12;}
   if(part && part.name.startsWith('Wheel_')){
    const [px,py,pz]=part.pivot;let dx=x-px,dy=y-py,dz=z-pz;
+   if(damage>.65){const wobble=(damage-.65)*.35*Math.sin(camera.time*13+px),c=Math.cos(wobble),s=Math.sin(wobble),xx=dx*c-dy*s;dy=dx*s+dy*c;dx=xx;}
    const c=Math.cos(car.wheelSpin),s=Math.sin(car.wheelSpin),yy=dy*c-dz*s,zz=dy*s+dz*c;dy=yy;dz=zz;
    if(part.name.startsWith('Wheel_F')){const c=Math.cos(car.wheelSteer),s=Math.sin(car.wheelSteer),xx=dx*c+dz*s;dz=-dx*s+dz*c;dx=xx;}
    x=px+dx;y=py+dy;z=pz+dz;
@@ -122,23 +129,37 @@ function renderCar(xray=false, outline=false){
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,carBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.uniform3f(program.color,.94,.27,.13);
  if(carGeometry?.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
  usePalette(palettes.car,carGeometry?.uvs);
+ const paint=document.querySelector('#paint').value,paintColor=paintColors[paint],paintSource=bodyPalette[activeCarId];
+ gl.uniform1i(program.recolor,!!paintColor&&!!paintSource?1:0);if(paintColor&&paintSource){gl.uniform3f(program.paintSource,...paintSource);gl.uniform3f(program.paintColor,...paintColor);gl.uniform1i(program.policePaint,paint==='police'?1:0);gl.uniform1f(program.carHeight,car.y);}
  if(carGeometry){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.drawElements(gl.TRIANGLES,carGeometry.indices.length,gl.UNSIGNED_INT,0);}else gl.drawArrays(gl.TRIANGLES,0,v.length/3);
+ gl.uniform1i(program.recolor,0);
 }
 let carBuffer, carIndexBuffer, carUvBuffer, effectsBuffer;
 function renderEffects(){
- const marks=[],smoke=[],sparks=[];
+ const marks=[],smoke=[],engineSmoke=[],darkSmoke=[],sparks=[];
  for(const {a,b} of effects.marks){const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);if(len<1e-4)continue;const x=-dz/len*.2,z=dx/len*.2;marks.push(a[0]+x,a[1],a[2]+z,a[0]-x,a[1],a[2]-z,b[0]+x,b[1],b[2]+z,b[0]+x,b[1],b[2]+z,a[0]-x,a[1],a[2]-z,b[0]-x,b[1],b[2]-z);}
  for(const p of effects.particles){
-  const out=p.type==='smoke'?smoke:sparks,size=p.type==='smoke'?.22+(1-p.life/p.max)*.40:.06;
-  if(p.type==='smoke'){
+  const isSmoke=p.type==='smoke'||p.type==='engineSmoke'||p.type==='darkSmoke';
+  const out=p.type==='smoke'?smoke:p.type==='engineSmoke'?engineSmoke:p.type==='darkSmoke'?darkSmoke:sparks,size=isSmoke?.22+(1-p.life/p.max)*.40:.06;
+  if(isSmoke){
    const v=[[0,size,0],[size,0,0],[0,0,size],[-size,0,0],[0,0,-size],[0,-size,0]],ids=[0,1,2,0,2,3,0,3,4,0,4,1,5,2,1,5,3,2,5,4,3,5,1,4];
    for(const i of ids)out.push(p.x+v[i][0],p.y+v[i][1],p.z+v[i][2]);
   }else{const mesh=[];box(mesh,p.x-size,p.y-size,p.z-size,p.x+size,p.y+size,p.z+size);for(const v of mesh)out.push(...v);}
  }
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,effectsBuffer);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);gl.uniform1i(program.xray,0);usePalette(null,false);gl.depthMask(false);
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
- for(const [v,color,opacity] of [[marks,[.12,.14,.13],.8],[smoke,[.86,.89,.87],.48],[sparks,[1,.68,.08],1]]){if(!v.length)continue;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.uniform1f(program.opacity,opacity);gl.drawArrays(gl.TRIANGLES,0,v.length/3);}
+ for(const [v,color,opacity] of [[marks,[.12,.14,.13],.8],[smoke,[.86,.89,.87],.48],[engineSmoke,[.48,.49,.48],.65],[darkSmoke,[.15,.16,.16],.75],[sparks,[1,.68,.08],1]]){if(!v.length)continue;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.uniform1f(program.opacity,opacity);gl.drawArrays(gl.TRIANGLES,0,v.length/3);}
  gl.uniform1f(program.opacity,1);gl.disable(gl.BLEND);gl.depthMask(true);
+}
+function renderPoliceLights(){
+ if(document.querySelector('#paint').value!=='police'||!carGeometry)return;
+ const roof=carGeometry.roofY, flash=Math.floor(camera.time*5)%2;
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,effectsBuffer);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);gl.uniform1i(program.xray,0);gl.uniform1i(program.recolor,0);usePalette(null,false);
+ for(const [side,color] of [[-1,flash?[1,.08,.06]:[.38,.03,.03]],[1,flash?[.03,.16,.45]:[.08,.35,1]]]){
+  const shape=[];box(shape,side*.28-.22,roof, -.32,side*.28+.22,roof+.18,.12);const vertices=[];
+  for(const [x,y,z] of shape)vertices.push(...DrivingPhysics.modelVertex(car,x,y,z));
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.drawArrays(gl.TRIANGLES,0,vertices.length/3);
+ }
 }
 function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=ms;let w=Math.round(canvas.clientWidth*Math.min(devicePixelRatio||1,2)),h=Math.round(canvas.clientHeight*Math.min(devicePixelRatio||1,2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}gl.viewport(0,0,w,h);gl.clearColor(.32,.48,.39,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
  if(terrain){
@@ -155,7 +176,7 @@ function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=m
    const forward=car.vx*-Math.sin(car.angle)+car.vz*-Math.cos(car.angle);
    car.wheelSpin=(car.wheelSpin+forward*step/.33)%(Math.PI*2);
    car.wheelSteer+=(steer*.48-car.wheelSteer)*(1-Math.exp(-9*step));
-   const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;
+   const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3){const bump=Math.abs(y-car.y);if(bump>.12&&car.speed>3)car.bounceVelocity=Math.min(2,(car.bounceVelocity||0)+Math.min(bump*2,.6));car.y=y;}
    ChaseCamera.update(camera,car,step,impact);DrivingEffects.update(effects,car,step,impact);
   }
   const visible=visibleChunks();
@@ -169,7 +190,8 @@ function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=m
   gl.uniform1i(program.occluder,1);gl.uniform1f(program.occluderFloor,car.y+.65);drawMap(visible);
   gl.uniform1i(program.occluder,0);gl.colorMask(true,true,true,true);gl.stencilMask(0);gl.stencilFunc(gl.EQUAL,1,0xff);
   gl.depthFunc(gl.GREATER);renderCar(true);
-  gl.disable(gl.STENCIL_TEST);gl.stencilMask(0xff);gl.depthFunc(gl.LESS);gl.depthMask(true);renderCar(false);
+  gl.disable(gl.STENCIL_TEST);gl.stencilMask(0xff);gl.depthFunc(gl.LESS);gl.depthMask(true);renderCar(false);renderPoliceLights();
+  const hp=Math.max(0,Math.round(car.health));document.querySelector('#health-fill').style.width=hp+'%';document.querySelector('#health-fill').style.background=hp<30?'#ff674a':hp<60?'#ffd45b':'#c6ff70';document.querySelector('#health-label').textContent=hp+'%';document.querySelector('#wreck-message').hidden=!car.wrecked;
   document.querySelector('#speed').textContent=Math.round(car.speed*3.6);document.querySelector('#location').textContent=`${Math.round(car.x)}, ${Math.round(car.z)}`;
  }
  requestAnimationFrame(frame);
@@ -206,14 +228,14 @@ document.querySelector('#profile').addEventListener('change',e=>e.target.blur())
 document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer())}catch(err){fail(err.message)}e.target.value=''});
 function setCar(data,parts){
  const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');
- model.vertexParts=new Array(model.vertices.length/3);
- for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');for(let i=part.start;i<part.start+part.count;i++)model.vertexParts[i]=part;}
+ model.vertexParts=new Array(model.vertices.length/3);model.roofY=0;
+ for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');for(let i=part.start;i<part.start+part.count;i++){model.vertexParts[i]=part;if(part.name==='body')model.roofY=Math.max(model.roofY,model.vertices[i*3+1]);}}
  gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';
 }
 async function loadCar(item){
  const id=++carRequest;
  const response=await fetch('assets/cars/'+item.file);if(!response.ok)throw Error('Car unavailable');const data=await response.arrayBuffer();
- if(id===carRequest)setCar(data,item.parts);
+ if(id===carRequest){setCar(data,item.parts);activeCarId=item.id;}
 }
 document.querySelector('#vehicle').addEventListener('change',e=>{
  const item=roster.find(v=>v.id===e.target.value);if(!item)return;

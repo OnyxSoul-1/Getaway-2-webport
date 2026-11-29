@@ -7,9 +7,9 @@ a complete or faithful web port.
 
 - `smalltown.g2map`: recovered map geometry, translated tile positions and UVs.
 - `car.g2map`: fallback geometry and UVs for the 50s Cruiser.
-- `cars/`: six experimentally recovered body/wheel models and a manifest of
-  inferred wheel pivots and vertex ranges. Tiers are prototype choices, not
-  original vehicle stats; this is not the full playable roster.
+- `cars/`: seven experimentally recovered body/wheel models and a manifest of
+  inferred wheel pivots and vertex ranges. Handling profiles are prototype
+  choices, not original vehicle stats; this is not the full playable roster.
 - `palette-city.png` and `palette-car.png`: converted palette textures.
 
 The curated roster can be regenerated with `python3 -m tools.export_roster
