@@ -15,7 +15,7 @@ refreshBindings();
 let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null, chunkGrid=null, seamBuffer=null, seamVertices=0;
 const palettes={map:null,car:null};
 const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0,health:100,wrecked:false,bounce:0,bounceVelocity:0,damageCooldown:0};
-let camera=ChaseCamera.reset(car), roster=[], carRequest=0, itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
+let camera=ChaseCamera.reset(car), roster=[], carRequest=0, mapRequest=0, spawn={x:-48,z:-45}, itemHeld=false, itemNotice=0, effects=DrivingEffects.create(),activeCarId='50sCruiser';
 const bodyPalette={'50sCruiser':[123/255,202/255,1], '90sSedan':[31/255,81/255,100/255], Ambulance:[1,1,1],AmericanTruck:[243/255,139/255,36/255],Beamer:[188/255,188/255,188/255],Bigwing:[232/255,162/255,239/255],Taxi:[231/255,182/255,1/255]};
 const paintColors={red:[1,.12,.10],yellow:[1,.78,.06],blue:[.04,.55,1],police:[.92,.94,.96]};
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
@@ -71,10 +71,25 @@ function upload(buffer){
  const {vertices,indices,uvs}=parseGeometry(buffer), m=indices.length;
  let vao=gl.createVertexArray();gl.bindVertexArray(vao);let vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);
  let uvb=null;if(uvs){uvb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uvb);gl.bufferData(gl.ARRAY_BUFFER,uvs,gl.STATIC_DRAW);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
- let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();chunkGrid=ChunkGrid.create(vertices);walls={base:DrivingPhysics.createWalls(vertices,indices),grid:chunkGrid,gridApi:ChunkGrid};buildSeams();reset();
+ let ib=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);if(terrain){gl.deleteVertexArray(terrain.vao);gl.deleteBuffer(terrain.vb);gl.deleteBuffer(terrain.ib);if(terrain.uvb)gl.deleteBuffer(terrain.uvb)}terrain={vao,vb,ib,uvb};indexCount=m;mapVertices=vertices;mapIndices=indices;buildCells();chunkGrid=ChunkGrid.create(vertices);walls={base:DrivingPhysics.createWalls(vertices,indices),grid:chunkGrid,gridApi:ChunkGrid};buildSeams();chooseSpawn();reset();
  if(mapDownloadUrl) URL.revokeObjectURL(mapDownloadUrl);
  mapDownloadUrl=URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
  const save=document.querySelector('#save-map');save.href=mapDownloadUrl;save.hidden=false;overlay.hidden=true;
+}
+function chooseSpawn(){
+ function clear(x,z){
+  const y=groundLocal(x,z,0);
+  if(y===null || Math.abs(y)>3)return false;
+  const candidate={...car,x,z,y,angle:0};
+  return !DrivingPhysics.carBlocked(walls,candidate,x,z) && !DrivingPhysics.carBlocked(walls,candidate,x,z-4);
+ }
+ if(clear(-48,-45)){spawn={x:-48,z:-45};return;}
+ // Cap the search for malformed or enormous custom maps.
+ const stepX=Math.max(8,(chunkGrid.maxX-chunkGrid.minX)/60),stepZ=Math.max(8,(chunkGrid.maxZ-chunkGrid.minZ)/60);
+ for(let z=chunkGrid.minZ+6;z<chunkGrid.maxZ-6;z+=stepZ)
+  for(let x=chunkGrid.minX+6;x<chunkGrid.maxX-6;x+=stepX)
+   if(clear(x,z)){spawn={x,z};return;}
+ spawn={x:chunkGrid.maxX+ChunkGrid.SEAM/2,z:chunkGrid.maxZ+ChunkGrid.SEAM/2};
 }
 function buildSeams(){
  const g=chunkGrid, floor=[], lines=[];
@@ -105,7 +120,7 @@ function drawSeams(chunks){
  for(const c of chunks){gl.uniform3f(program.offset,c.ox,0,c.oz);gl.uniform3f(program.color,.32,.35,.35);gl.drawArrays(gl.TRIANGLES,0,seamVertices);gl.uniform3f(program.color,.72,.70,.53);gl.drawArrays(gl.TRIANGLES,seamVertices,seamLines);}
  gl.uniform3f(program.offset,0,0,0);
 }
-function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.health=100;car.wrecked=false;car.bounce=0;car.bounceVelocity=0;car.damageCooldown=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
+function reset(){car.x=spawn.x;car.z=spawn.z;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.health=100;car.wrecked=false;car.bounce=0;car.bounceVelocity=0;car.damageCooldown=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
 function box(out,x0,y0,z0,x1,y1,z1){const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],ids=[0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2];for(const i of ids)out.push(p[i]);}
 const carShape=[];box(carShape,-.8,.22,-1.6,.8,.85,1.6);box(carShape,-.62,.85,-.65,.62,1.35,.85);
 function renderCar(xray=false, outline=false){
@@ -225,17 +240,26 @@ document.querySelector('#settings-close').addEventListener('click',()=>{input.cl
 document.querySelector('#bindings-reset').addEventListener('click',()=>{for(const action of Object.keys(bindings))bindings[action][0]=bindingDefaults[action][0];try{localStorage.removeItem('g2-controls')}catch(_){}refreshBindings();});
 document.querySelector('#profile').addEventListener('focus',()=>input.clear());
 document.querySelector('#profile').addEventListener('change',e=>e.target.blur());
-document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer())}catch(err){fail(err.message)}e.target.value=''});
+document.querySelector('#map-select').addEventListener('change',async e=>{
+ const value=e.target.value,id=++mapRequest;input.clear();e.target.blur();
+ overlay.hidden=false;message.textContent='Loading map…';detail.textContent='Preparing experimental geometry.';
+ try{const path=value==='smalltown'?'assets/smalltown.g2map':'assets/maps/'+value+'.g2map';const response=await fetch(path);if(!response.ok)throw Error('Map unavailable');const buffer=await response.arrayBuffer();if(id!==mapRequest)return;upload(buffer);document.querySelector('#map-name').textContent=e.target.selectedOptions[0].textContent.toUpperCase();}
+ catch(err){if(id===mapRequest)fail(err.message);}
+});
+document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;++mapRequest;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer());document.querySelector('#map-name').textContent='CUSTOM MAP'}catch(err){fail(err.message)}e.target.value=''});
 function setCar(data,parts){
  const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');
  model.vertexParts=new Array(model.vertices.length/3);model.roofY=0;model.rearPivots=[];
+ const footprint={minX:Infinity,maxX:-Infinity,minZ:Infinity,maxZ:-Infinity,height:0};
+ for(let i=0;i<model.vertices.length;i+=3){const x=model.vertices[i],y=model.vertices[i+1],z=model.vertices[i+2];footprint.minX=Math.min(footprint.minX,x);footprint.maxX=Math.max(footprint.maxX,x);footprint.minZ=Math.min(footprint.minZ,z);footprint.maxZ=Math.max(footprint.maxZ,z);footprint.height=Math.max(footprint.height,y);}
+ model.footprint=footprint;
  for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');if(part.name==='Wheel_RL'||part.name==='Wheel_RR')model.rearPivots.push(part.pivot);for(let i=part.start;i<part.start+part.count;i++){model.vertexParts[i]=part;if(part.name==='body')model.roofY=Math.max(model.roofY,model.vertices[i*3+1]);}}
- gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;car.footprint=model.footprint;document.querySelector('#car-status').textContent='Experimental recovered car geometry';
 }
 async function loadCar(item){
  const id=++carRequest;
  const response=await fetch('assets/cars/'+item.file);if(!response.ok)throw Error('Car unavailable');const data=await response.arrayBuffer();
- if(id===carRequest){setCar(data,item.parts);activeCarId=item.id;}
+ if(id===carRequest){setCar(data,item.parts);activeCarId=item.id;if(terrain){chooseSpawn();reset();}}
 }
 document.querySelector('#vehicle').addEventListener('change',e=>{
  const item=roster.find(v=>v.id===e.target.value);if(!item)return;
@@ -245,7 +269,7 @@ document.querySelector('#vehicle').addEventListener('change',e=>{
 if(!gl)fail('WebGL 2 is required. Please try a compatible browser.');else try{
  program=initGL();carBuffer=gl.createBuffer();carIndexBuffer=gl.createBuffer();carUvBuffer=gl.createBuffer();effectsBuffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);requestAnimationFrame(frame);
  loadPalette('assets/palette-city.png','map');loadPalette('assets/palette-car.png','car');
- fetch('assets/smalltown.g2map').then(r=>{if(!r.ok)throw Error('The included map could not be loaded. Refresh the page, or choose a previously saved .g2map file.');return r.arrayBuffer()}).then(upload).catch(e=>fail(e.message));
+ const initialMapRequest=++mapRequest;fetch('assets/smalltown.g2map').then(r=>{if(!r.ok)throw Error('The included map could not be loaded. Refresh the page, or choose a previously saved .g2map file.');return r.arrayBuffer()}).then(data=>{if(initialMapRequest===mapRequest)upload(data)}).catch(e=>{if(initialMapRequest===mapRequest)fail(e.message)});
  // The roster and model pieces are experimental; preserve a single-car
  // fallback if an optional manifest fails to load.
  fetch('assets/cars/roster.json').then(r=>{if(!r.ok)throw Error('Roster unavailable');return r.json();}).then(list=>{

@@ -44,7 +44,7 @@ async function main() {
     page.on('pageerror',error=>errors.push(error.message));
     assert.equal((await page.goto(origin+'/game/',{waitUntil:'load'})).status(),200);
     await page.waitForFunction(()=>document.querySelector('#overlay').hidden && carGeometry && roster.length>0, null, {timeout:60000});
-    assert.equal(await page.locator('#vehicle option').count(),7,'bundled roster loads');
+    assert.equal(await page.locator('#vehicle option').count(),15,'bundled roster loads');
     assert.equal(await page.evaluate(()=>gl.getContextAttributes().stencil),true,'stencil buffer supports occlusion');
     const started=await page.evaluate(()=>({z:car.z,spin:car.wheelSpin}));
     await page.waitForFunction(s=>car.z<s.z-.5 && car.wheelSpin!==s.spin,started,{timeout:30000});
@@ -58,6 +58,13 @@ async function main() {
     await page.keyboard.up('ArrowDown');
     await page.selectOption('#vehicle','Taxi');
     await page.waitForFunction(()=>activeCarId==='Taxi' && carGeometry.rearPivots.length===2,null,{timeout:30000});
+    for(const name of ['Gamble','Miami','SmallTown_B','smalltown']){
+      await page.selectOption('#map-select',name);
+      await page.waitForFunction(n=>document.querySelector('#overlay').hidden && document.querySelector('#map-select').value===n && document.querySelector('#map-name').textContent===document.querySelector('#map-select').selectedOptions[0].textContent.toUpperCase(),name,{timeout:90000});
+      assert.equal(await page.evaluate(()=>DrivingPhysics.carBlocked(walls,car,car.x,car.z)),false,`${name} has a clear spawn`);
+    }
+    await page.selectOption('#vehicle','MonsterTruck');
+    await page.waitForFunction(()=>activeCarId==='MonsterTruck' && car.footprint.maxZ>2,null,{timeout:30000});
     await page.click('#settings-open');
     await page.selectOption('#control-mode','touch');
     await page.selectOption('#paint','police');

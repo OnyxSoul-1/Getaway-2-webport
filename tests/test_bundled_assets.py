@@ -10,7 +10,7 @@ ASSETS = Path(__file__).resolve().parent.parent / 'game' / 'assets'
 
 class BundledAssetTests(unittest.TestCase):
     def test_geometry_files_are_usable_v2(self):
-        for name in ('smalltown.g2map', 'car.g2map'):
+        for name in ('smalltown.g2map', 'car.g2map', 'maps/Gamble.g2map', 'maps/Miami.g2map', 'maps/SmallTown_B.g2map'):
             with self.subTest(name=name):
                 data = (ASSETS / name).read_bytes()
                 self.assertEqual(data[:4], b'G2M2')
