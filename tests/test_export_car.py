@@ -24,7 +24,8 @@ class CarTests(unittest.TestCase):
         self.assertEqual(skipped, 0)
         self.assertEqual(struct.unpack_from('<II', data, 4), (6, 6))
         self.assertEqual(struct.unpack_from('<fff', data, 12 + 3*12), (2, 0, 0))
-        self.assertEqual(struct.unpack_from('<6I', data, 12 + 6*12), (0,1,2,3,4,5))
+        self.assertEqual(data[:4], b'G2M2')
+        self.assertEqual(struct.unpack_from('<6I', data, 12 + 6*20), (0,1,2,3,4,5))
 
     def test_reject_unknown_body_transform_and_version(self):
         with self.assertRaises(ValueError): export_car(car_file(car_node('body', matrix=(0,-1,0,1,0,0,0,0,1))))

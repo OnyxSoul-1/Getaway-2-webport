@@ -23,6 +23,16 @@ class MeshTests(unittest.TestCase):
         self.assertEqual(meshes[0][0][0], (-1, 0, 0))
         self.assertIn('f 1 2 3\n', to_obj(meshes))
 
+    def test_uvs_are_exported_only_for_known_layout(self):
+        raw = bytearray(pxc())
+        struct.pack_into('<ff', raw, 16 + 52 + 20, 0.25, 0.75)
+        meshes, skipped = meshes_from_pxc(bytes(raw), with_offsets=True, with_uv=True)
+        self.assertEqual(skipped, 0)
+        self.assertEqual(meshes[0][3][0], (0.25, 0.75))
+        struct.pack_into('<ff', raw, 16 + 52 + 20, float('nan'), 0.75)
+        self.assertEqual(meshes_from_pxc(bytes(raw), with_uv=True)[0], [])
+        self.assertEqual(meshes_from_pxc(pxc(fmt=0x2101, stride=24), with_uv=True)[0], [])
+
     def test_multiple_mesh_offsets(self):
         a = pxc()
         meshes, _ = meshes_from_pxc(a + a[8:])

@@ -19,7 +19,7 @@ MAX_INDICES = 3_000_000
 MAX_FILE = 128 * 1024 * 1024
 
 
-def meshes_from_pxc(data, with_offsets=False):
+def meshes_from_pxc(data, with_offsets=False, with_uv=False):
     if len(data) > MAX_FILE:
         raise ValueError('PXC exceeds safety limit')
     if data[:4] == b'M<+\x1a':
@@ -85,7 +85,21 @@ def meshes_from_pxc(data, with_offsets=False):
         if not all(math.isfinite(c) and abs(c) <= 1e7 for v in vertices for c in v):
             skipped += 1
             continue
-        meshes.append((vertices, indices, at) if with_offsets else (vertices, indices))
+        result = (vertices, indices)
+        if with_offsets:
+            result += (at,)
+        if with_uv:
+            # Only this layout's final two float fields have been identified as
+            # UVs; do not guess for the other supported position layouts.
+            if fmt != 0x2141:
+                skipped += 1
+                continue
+            uvs = [struct.unpack_from('<ff', data, vertices_start + stride * i + 20) for i in range(count)]
+            if not all(math.isfinite(c) and abs(c) <= 1e7 for uv in uvs for c in uv):
+                skipped += 1
+                continue
+            result += (uvs,)
+        meshes.append(result)
         pos = end
     return meshes, skipped
 

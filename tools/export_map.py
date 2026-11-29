@@ -41,11 +41,12 @@ def tile_translation(data, mesh_offset):
 
 
 def export_scene(data):
-    meshes, skipped = meshes_from_pxc(data, with_offsets=True)
+    meshes, skipped = meshes_from_pxc(data, with_offsets=True, with_uv=True)
     vertices = bytearray()
+    texcoords = bytearray()
     indices = bytearray()
     vertex_count = index_count = used = 0
-    for verts, inds, offset in meshes:
+    for verts, inds, offset, uvs in meshes:
         translation = tile_translation(data, offset)
         if translation is None:
             skipped += 1
@@ -54,6 +55,8 @@ def export_scene(data):
             raise ValueError('export exceeds geometry limits')
         for vertex in verts:
             vertices.extend(struct.pack('<fff', *(v + t for v, t in zip(vertex, translation))))
+        for uv in uvs:
+            texcoords.extend(struct.pack('<ff', *uv))
         for index in inds:
             indices.extend(struct.pack('<I', index + vertex_count))
         vertex_count += len(verts)
@@ -61,7 +64,7 @@ def export_scene(data):
         used += 1
     if not used:
         raise ValueError('no map tiles with supported transforms were found')
-    return b'G2MP' + struct.pack('<II', vertex_count, index_count) + vertices + indices, used, skipped
+    return b'G2M2' + struct.pack('<II', vertex_count, index_count) + vertices + texcoords + indices, used, skipped
 
 
 def main():

@@ -49,10 +49,10 @@ def export_car(data):
     # can use fixed point, which this experimental exporter must not guess.
     if data[:16] != b'\x17\x39\x7e\xb1\0\0\x01\0M<+\x1aP\0\x01\0':
         raise ValueError('unsupported PXC container/version for car export')
-    meshes, skipped = meshes_from_pxc(data, with_offsets=True)
+    meshes, skipped = meshes_from_pxc(data, with_offsets=True, with_uv=True)
     selected = []
     names = set()
-    for vertices, indices, offset in meshes:
+    for vertices, indices, offset, uvs in meshes:
         node = node_info(data, offset)
         if node is None:
             skipped += 1
@@ -62,22 +62,24 @@ def export_car(data):
             raise ValueError('duplicate supported car node')
         names.add(name)
         moved = [tuple(v + t for v, t in zip(vertex, translation)) for vertex in vertices]
-        selected.append((moved, indices))
+        selected.append((moved, indices, uvs))
     if 'body' not in names:
         raise ValueError('no supported car body found')
-    if sum(len(v) for v, _ in selected) > 2_000_000 or sum(len(i) for _, i in selected) > 6_000_000:
+    if sum(len(v) for v, _, _ in selected) > 2_000_000 or sum(len(i) for _, i, _ in selected) > 6_000_000:
         raise ValueError('export exceeds geometry limits')
-    min_y = min(v[1] for verts, _ in selected for v in verts)
-    vertices, indices = bytearray(), bytearray()
+    min_y = min(v[1] for verts, _, _ in selected for v in verts)
+    vertices, texcoords, indices = bytearray(), bytearray(), bytearray()
     n = m = 0
-    for verts, inds in selected:
+    for verts, inds, uvs in selected:
         for x, y, z in verts:
             vertices.extend(struct.pack('<fff', x, y - min_y, z))
+        for uv in uvs:
+            texcoords.extend(struct.pack('<ff', *uv))
         for index in inds:
             indices.extend(struct.pack('<I', index + n))
         n += len(verts)
         m += len(inds)
-    return b'G2MP' + struct.pack('<II', n, m) + vertices + indices, names, skipped
+    return b'G2M2' + struct.pack('<II', n, m) + vertices + texcoords + indices, names, skipped
 
 
 def main():
