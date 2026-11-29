@@ -9,15 +9,15 @@ const walls = physics.createWalls(verts, indices);
 assert.equal(physics.wallAt(walls,0,0,-5), true);
 assert.equal(physics.wallAt(walls,0,0,-3), false);
 assert.equal(physics.wallAt(walls,0,4,-5), false);
-assert.equal(physics.wallAt(walls,0,0,5), false, 'low pieces do not stop the car');
+assert.equal(physics.wallAt(walls,0,0,5), true, 'low fence segments remain solid');
 let car={x:0,y:0,z:0,angle:0,speed:30,vx:0,vz:-30};
 assert(physics.move(car,0.3,walls)>10,'fast movement hits rather than tunnels');
 assert(car.z > -5 && car.speed === 0,'solid head-on impact stops car');
-let trapped={x:0,y:0,z:-4,angle:0,speed:0,vx:0,vz:0,roll:0,blocked:0,backing:0};
+let trapped={x:0,y:0,z:-2.9,angle:0,speed:0,vx:0,vz:0,roll:0,blocked:0,backing:0};
 let didBack=false;
 for(let i=0;i<100;i++){physics.step(trapped,0,.05,physics.profiles.medium,walls);if(trapped.vz>0.1)didBack=true;}
 assert(didBack,'automatic driving backs away from a head-on wall');
-let sliding={x:0,y:0,z:-4,angle:0,speed:0,vx:10,vz:-10};
+let sliding={x:0,y:0,z:-2.9,angle:0,speed:0,vx:10,vz:-10};
 physics.move(sliding,0.2,walls);
 assert(sliding.x > 0 && sliding.vx > 0,'glancing impacts preserve tangential momentum');
 const front=physics.modelVertex({x:0,y:0,z:0,angle:0},0,0,1);
@@ -37,6 +37,15 @@ for (const [name, profile] of Object.entries(physics.profiles)) {
   }
   assert(driver.speed>10 && Number.isFinite(driver.speed),'sustained turning remains controlled');
 }
+let stopped={x:0,y:0,z:0,angle:0,speed:25,vx:0,vz:-25,roll:0,pitch:0};
+for(let i=0;i<100;i++)physics.step(stopped,0,.05,physics.profiles.medium,null,{brake:true});
+assert.equal(stopped.speed,0,'brake reaches and holds a complete stop');
+assert(stopped.pitch<0,'braking dips the nose');
+for(let i=0;i<100;i++)physics.step(stopped,0,.05,physics.profiles.medium,null,{reverse:true});
+assert(stopped.vz>0 && stopped.speed<=6.000001,'both-steer reverse goes backward');
+let switched={x:0,y:0,z:0,angle:0,vx:20,vz:-30,speed:36,roll:0};
+physics.step(switched,0,.05,physics.profiles.slow,null,{});
+assert(Math.hypot(switched.vx,switched.vz)*3.6<=65+1e-8,'changing tier clamps total velocity immediately');
 const tilted=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:.1},1,1,0);
 const level=physics.modelVertex({x:0,y:0,z:0,angle:0,roll:0},1,1,0);
 assert(tilted[1]>level[1], 'roll affects the rendered car body');

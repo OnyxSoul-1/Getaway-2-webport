@@ -21,9 +21,9 @@
       const length = Math.hypot(nx, ny, nz);
       const minY = Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
       const maxY = Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
-      // Low vertical pieces act like lightweight props; the recovered mesh has
-      // no object mass or breakability metadata, so this is only an estimate.
-      if (length < 1e-6 || Math.abs(ny) / length > 0.35 || maxY - minY < 1.0) continue;
+      // The source mesh is not annotated with obstacle types: even low vertical
+      // pieces can be walls or fence rails and must not be dropped by height.
+      if (length < 1e-6 || Math.abs(ny) / length > 0.5 || maxY - minY < 0.05) continue;
       const x0 = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / CELL);
       const x1 = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / CELL);
       const z0 = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / CELL);
@@ -41,7 +41,6 @@
   function wallAt(walls, x, y, z, radius = RADIUS) {
     if (!walls) return false;
     const {vertices, indices, cells} = walls;
-    const height = y + 0.65;
     const candidates = new Set();
     for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
       for (let cz = Math.floor((z - radius) / CELL); cz <= Math.floor((z + radius) / CELL); cz++) {
@@ -50,42 +49,68 @@
     }
     for (const i of candidates) {
       const points = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
-      const crossings = [];
-      for (let k = 0; k < 3; k++) {
-        const a = points[k], b = points[(k + 1) % 3];
-        const ya = vertices[a + 1], yb = vertices[b + 1];
-        if (Math.abs(yb - ya) < 1e-7 || height < Math.min(ya, yb) || height > Math.max(ya, yb)) continue;
-        const t = (height - ya) / (yb - ya);
-        crossings.push([vertices[a] + t * (vertices[b] - vertices[a]), vertices[a + 2] + t * (vertices[b + 2] - vertices[a + 2])]);
+      // Clip each triangle to the car's height range then test its projected
+      // polygon. This catches fence rails between the old single-height slice.
+      let poly = points.map(p=>[vertices[p],vertices[p+1],vertices[p+2]]);
+      for (const [height,keepAbove] of [[y+0.08,true],[y+1.35,false]]) {
+        const out=[];
+        for(let j=0;j<poly.length;j++){
+          const a=poly[j], b=poly[(j+1)%poly.length];
+          const insideA=keepAbove ? a[1]>=height : a[1]<=height;
+          const insideB=keepAbove ? b[1]>=height : b[1]<=height;
+          if(insideA) out.push(a);
+          if(insideA!==insideB){const t=(height-a[1])/(b[1]-a[1]);out.push([a[0]+t*(b[0]-a[0]),height,a[2]+t*(b[2]-a[2])]);}
+        }
+        poly=out;if(!poly.length)break;
       }
-      if (crossings.length < 2) continue;
-      const [a, b] = crossings;
-      const dx = b[0] - a[0], dz = b[1] - a[1], len = dx * dx + dz * dz;
-      if (len < 1e-12) continue;
-      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / len));
-      if ((x - a[0] - t * dx) ** 2 + (z - a[1] - t * dz) ** 2 < radius ** 2) return true;
+      if(poly.length<2)continue;
+      let sign=0, inside=true, area=0;
+      for(let k=0;k<poly.length;k++){
+        const a=poly[k],b=poly[(k+1)%poly.length],dx=b[0]-a[0],dz=b[2]-a[2],len=dx*dx+dz*dz;
+        area+=a[0]*b[2]-b[0]*a[2];
+        if(len>1e-12){
+          const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[2])*dz)/len));
+          if((x-a[0]-t*dx)**2+(z-a[2]-t*dz)**2<radius**2)return true;
+          const cross=dx*(z-a[2])-dz*(x-a[0]);
+          if(Math.abs(cross)>1e-8){if(sign && Math.sign(cross)!==sign)inside=false;sign=Math.sign(cross);}
+        }
+      }
+      if(inside && sign && Math.abs(area)>1e-8 && poly.length>=3) return true;
     }
     return false;
   }
 
   // A powered car with a separate travel velocity. This retains some lateral
   // momentum in turns while grip pulls it back toward the nose of the car.
-  function drive(car, steer, dt, profile = profiles.medium, backing = false) {
+  function drive(car, steer, dt, profile = profiles.medium, backing = false, brake = false) {
     const speed = Math.hypot(car.vx, car.vz);
     car.angle += steer * profile.turn * (0.6 + 0.4 * Math.min(speed / 12, 1)) * (backing ? -1 : 1) * dt;
     const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
     const forward = car.vx * fx + car.vz * fz;
     const lateralX = car.vx - forward * fx, lateralZ = car.vz - forward * fz;
-    const nextForward = backing ? Math.max(-6, forward - 20 * dt) : Math.min(profile.maxKmh / 3.6, Math.max(0, forward + profile.acceleration * dt));
-    const grip = Math.exp(-profile.grip * dt);
+    const approach=(value,target,amount)=>value<target?Math.min(value+amount,target):Math.max(value-amount,target);
+    const target = brake ? 0 : backing ? -6 : profile.maxKmh / 3.6;
+    const nextForward = approach(forward,target,(brake ? 34 : backing ? 20 : profile.acceleration)*dt);
+    const grip = Math.exp(-(brake ? 7 : profile.grip) * dt);
     car.vx = fx * nextForward + lateralX * grip;
     car.vz = fz * nextForward + lateralZ * grip;
-    const limit = backing ? 6 : profile.maxKmh / 3.6;
+    if(brake && Math.hypot(car.vx,car.vz)<0.05) car.vx=car.vz=0;
+    // Clamp the full world-space velocity, including lateral drift.
+    const limit = profile.maxKmh / 3.6;
     const actual = Math.hypot(car.vx, car.vz);
     if (actual > limit) { car.vx *= limit / actual; car.vz *= limit / actual; }
     car.speed = Math.hypot(car.vx, car.vz);
     const desiredRoll = -steer * Math.min(speed / 15, 1) * 0.09;
     car.roll = (car.roll || 0) + (desiredRoll - (car.roll || 0)) * (1 - Math.exp(-7 * dt));
+    const pitch = brake ? -0.07 : (!backing && forward < target - 0.5 ? 0.025 : 0);
+    car.pitch = (car.pitch || 0) + (pitch-(car.pitch || 0))*(1-Math.exp(-6*dt));
+  }
+
+  // Three overlapping circles approximate the car's length, rather than
+  // allowing its nose and tail to pass through obstacles before the center.
+  function carBlocked(walls, car, x, z) {
+    const fx=-Math.sin(car.angle), fz=-Math.cos(car.angle);
+    return [-1.2,0,1.2].some(d=>wallAt(walls,x+fx*d,car.y,z+fz*d,0.8));
   }
 
   // Substeps prevent tunneling. Obstacles remain solid; a glancing hit keeps
@@ -95,9 +120,9 @@
     let impact = 0;
     for (let i = 0; i < steps; i++) {
       const dx = car.vx * dt / steps, dz = car.vz * dt / steps;
-      if (!wallAt(walls, car.x + dx, car.y, car.z + dz)) { car.x += dx; car.z += dz; continue; }
-      const canX = !wallAt(walls, car.x + dx, car.y, car.z);
-      const canZ = !wallAt(walls, car.x, car.y, car.z + dz);
+      if (!carBlocked(walls, car, car.x + dx, car.z + dz)) { car.x += dx; car.z += dz; continue; }
+      const canX = !carBlocked(walls, car, car.x + dx, car.z);
+      const canZ = !carBlocked(walls, car, car.x, car.z + dz);
       if (canX && Math.abs(dx) > 1e-8) { car.x += dx; impact = Math.max(impact, Math.abs(car.vz)); car.vz = 0; }
       else if (canZ && Math.abs(dz) > 1e-8) { car.z += dz; impact = Math.max(impact, Math.abs(car.vx)); car.vx = 0; }
       else { impact = Math.max(impact, Math.hypot(car.vx, car.vz)); car.vx = 0; car.vz = 0; break; }
@@ -108,11 +133,15 @@
 
   // Automatic driving needs an escape from a dead-on wall even though there
   // is no reverse control: back off briefly, then resume forward acceleration.
-  function step(car, steer, dt, profile, walls) {
-    const backing = (car.backing || 0) > 0;
-    drive(car, steer, dt, profile, backing);
+  function step(car, steer, dt, profile, walls, input = {}) {
+    const backing = !!input.reverse || (!input.brake && (car.backing || 0) > 0);
+    const previousAngle = car.angle;
+    drive(car, steer, dt, profile, backing, !!input.brake);
+    // Do not allow a turn to swing the nose through a wall.
+    if (carBlocked(walls, car, car.x, car.z)) car.angle = previousAngle;
     const impact = move(car, dt, walls);
-    if (backing) { car.backing = Math.max(0, car.backing - dt); car.blocked = 0; }
+    if (input.brake || input.reverse) { car.backing = 0; car.blocked = 0; }
+    else if (backing) { car.backing = Math.max(0, car.backing - dt); car.blocked = 0; }
     else if (impact > 0 && car.speed < 1.5) {
       car.blocked = (car.blocked || 0) + dt;
       if (car.blocked > 0.7) { car.backing = 0.9; car.blocked = 0; }
@@ -123,8 +152,11 @@
   // The recovered model faces +Z, while the prototype's forward vector is -Z.
   function modelVertex(car, x, y, z) {
     const roll = car.roll || 0, pivot = 0.35;
-    const tiltedX = x * Math.cos(roll) - (y - pivot) * Math.sin(roll);
-    const tiltedY = pivot + x * Math.sin(roll) + (y - pivot) * Math.cos(roll);
+    const pitch = car.pitch || 0;
+    const py = (y - pivot) * Math.cos(pitch) + z * Math.sin(pitch);
+    z = z * Math.cos(pitch) - (y - pivot) * Math.sin(pitch);
+    const tiltedX = x * Math.cos(roll) - py * Math.sin(roll);
+    const tiltedY = pivot + x * Math.sin(roll) + py * Math.cos(roll);
     const c = Math.cos(car.angle + Math.PI), s = Math.sin(car.angle + Math.PI);
     return [car.x + tiltedX * c + z * s, car.y + tiltedY, car.z - tiltedX * s + z * c];
   }

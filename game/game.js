@@ -1,11 +1,21 @@
 'use strict';
 const canvas=document.querySelector('#world'), gl=canvas.getContext('webgl2',{antialias:true});
 const overlay=document.querySelector('#overlay'), message=document.querySelector('#message'), detail=document.querySelector('#detail');
-const keys={left:false,right:false};
+const bindingDefaults=GameControls.defaults;
+let bindings=Object.fromEntries(Object.entries(bindingDefaults).map(([k,v])=>[k,[...v]]));
+try{const saved=JSON.parse(localStorage.getItem('g2-controls')||'null');if(saved&&typeof saved==='object')for(const key of Object.keys(bindings))if(typeof saved[key]==='string' && /^[A-Za-z0-9]+$/.test(saved[key]))bindings[key][0]=saved[key];}catch(_){}
+const input=GameControls.create(bindings);
+const settings=document.querySelector('#settings'),mode=document.querySelector('#control-mode');
+let controlMode='keyboard';try{controlMode=localStorage.getItem('g2-control-mode')||(matchMedia('(pointer: coarse)').matches?'touch':'keyboard');}catch(_){}
+mode.value=controlMode==='touch'?'touch':'keyboard';
+function updateMode(){document.querySelector('.frame').classList.toggle('touch-enabled',mode.value==='touch');input.clear();try{localStorage.setItem('g2-control-mode',mode.value)}catch(_){}}
+updateMode();
+function refreshBindings(){for(const action of Object.keys(bindings))document.querySelector('#bind-'+action).value=bindings[action][0];}
+refreshBindings();
 let terrain=null, indexCount=0, mapVertices=null, mapIndices=null, cells=new Map(), previous=0, mapDownloadUrl=null, carGeometry=null, walls=null;
 const palettes={map:null,car:null};
-const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,blocked:0,backing:0};
-let camera=ChaseCamera.reset(car);
+const car={x:-48,y:0,z:-45,angle:0,speed:0,vx:0,vz:0,roll:0,pitch:0,wheelSpin:0,wheelSteer:0,blocked:0,backing:0};
+let camera=ChaseCamera.reset(car), roster=[], carRequest=0, itemHeld=false, itemNotice=0, effects=DrivingEffects.create();
 function fail(msg){overlay.hidden=false;message.textContent='Map not ready';detail.textContent=msg;document.querySelector('#load-help').hidden=false;}
 function shader(type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
 function initGL(){
@@ -55,28 +65,58 @@ function upload(buffer){
  mapDownloadUrl=URL.createObjectURL(new Blob([buffer],{type:'application/octet-stream'}));
  const save=document.querySelector('#save-map');save.href=mapDownloadUrl;save.hidden=false;overlay.hidden=true;
 }
-function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);}
+function reset(){car.x=-48;car.z=-45;car.angle=0;car.speed=0;car.vx=0;car.vz=0;car.roll=0;car.pitch=0;car.wheelSpin=0;car.wheelSteer=0;car.blocked=0;car.backing=0;car.y=ground(car.x,car.z,0)??0;camera=ChaseCamera.reset(car);effects=DrivingEffects.create();}
 function box(out,x0,y0,z0,x1,y1,z1){const p=[[x0,y0,z0],[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z1],[x1,y0,z1],[x1,y1,z1],[x0,y1,z1]],ids=[0,1,2,0,2,3,4,6,5,4,7,6,0,4,5,0,5,1,3,2,6,3,6,7,0,3,7,0,7,4,1,5,6,1,6,2];for(const i of ids)out.push(p[i]);}
 const carShape=[];box(carShape,-.8,.22,-1.6,.8,.85,1.6);box(carShape,-.62,.85,-.65,.62,1.35,.85);
 function renderCar(xray=false, outline=false){
  gl.uniform1i(program.xray,xray?1:0);gl.uniform1i(program.outline,outline?1:0);
  const source=carGeometry?.vertices;
  const v=new Float32Array(source ? source.length : carShape.length*3);
- for(let i=0;i<v.length;i+=3){const x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];const p=DrivingPhysics.modelVertex(car,outline?x*1.15:x,outline?(y-.5)*1.15+.5:y,outline?z*1.15:z);v[i]=p[0];v[i+1]=p[1];v[i+2]=p[2];}
+ for(let i=0;i<v.length;i+=3){
+  let x=source?source[i]:carShape[i/3][0],y=source?source[i+1]:carShape[i/3][1],z=source?source[i+2]:carShape[i/3][2];
+  const part=carGeometry?.vertexParts?.[i/3];
+  if(part && part.name.startsWith('Wheel_')){
+   const [px,py,pz]=part.pivot;let dx=x-px,dy=y-py,dz=z-pz;
+   const c=Math.cos(car.wheelSpin),s=Math.sin(car.wheelSpin),yy=dy*c-dz*s,zz=dy*s+dz*c;dy=yy;dz=zz;
+   if(part.name.startsWith('Wheel_F')){const c=Math.cos(car.wheelSteer),s=Math.sin(car.wheelSteer),xx=dx*c+dz*s;dz=-dx*s+dz*c;dx=xx;}
+   x=px+dx;y=py+dy;z=pz+dz;
+  }
+  const p=DrivingPhysics.modelVertex(car,outline?x*1.15:x,outline?(y-.5)*1.15+.5:y,outline?z*1.15:z);v[i]=p[0];v[i+1]=p[1];v[i+2]=p[2];
+ }
  gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,carBuffer);gl.bufferData(gl.ARRAY_BUFFER,v,gl.DYNAMIC_DRAW);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.uniform3f(program.color,.94,.27,.13);
  if(carGeometry?.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.enableVertexAttribArray(program.uv);gl.vertexAttribPointer(program.uv,2,gl.FLOAT,false,0,0);}else gl.disableVertexAttribArray(program.uv);
  usePalette(palettes.car,carGeometry?.uvs);
  if(carGeometry){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.drawElements(gl.TRIANGLES,carGeometry.indices.length,gl.UNSIGNED_INT,0);}else gl.drawArrays(gl.TRIANGLES,0,v.length/3);
 }
-let carBuffer, carIndexBuffer, carUvBuffer;
-function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.05):0;previous=ms;let w=Math.round(canvas.clientWidth*Math.min(devicePixelRatio||1,2)),h=Math.round(canvas.clientHeight*Math.min(devicePixelRatio||1,2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}gl.viewport(0,0,w,h);gl.clearColor(.32,.48,.39,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+let carBuffer, carIndexBuffer, carUvBuffer, effectsBuffer;
+function renderEffects(){
+ const marks=[],smoke=[],sparks=[];
+ for(const {a,b} of effects.marks){const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz);if(len<1e-4)continue;const x=-dz/len*.12,z=dx/len*.12;marks.push(a[0]+x,a[1],a[2]+z,a[0]-x,a[1],a[2]-z,b[0]+x,b[1],b[2]+z,b[0]+x,b[1],b[2]+z,a[0]-x,a[1],a[2]-z,b[0]-x,b[1],b[2]-z);}
+ for(const p of effects.particles){const out=p.type==='smoke'?smoke:sparks,size=p.type==='smoke'?.12+(1-p.life/p.max)*.2:.06;const mesh=[];box(mesh,p.x-size,p.y-size,p.z-size,p.x+size,p.y+size,p.z+size);for(const v of mesh)out.push(...v);}
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ARRAY_BUFFER,effectsBuffer);gl.enableVertexAttribArray(program.position);gl.vertexAttribPointer(program.position,3,gl.FLOAT,false,0,0);gl.disableVertexAttribArray(program.uv);gl.uniform1i(program.xray,0);usePalette(null,false);gl.depthMask(false);
+ for(const [v,color] of [[marks,[.12,.14,.13]],[smoke,[.65,.68,.65]],[sparks,[1,.68,.08]]]){if(!v.length)continue;gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(v),gl.DYNAMIC_DRAW);gl.uniform3f(program.color,...color);gl.drawArrays(gl.TRIANGLES,0,v.length/3);}
+ gl.depthMask(true);
+}
+function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.25):0;previous=ms;let w=Math.round(canvas.clientWidth*Math.min(devicePixelRatio||1,2)),h=Math.round(canvas.clientHeight*Math.min(devicePixelRatio||1,2));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}gl.viewport(0,0,w,h);gl.clearColor(.32,.48,.39,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
  if(terrain){
-  const steer=(keys.left?1:0)-(keys.right?1:0);
+  const state=input.state();
+  if(settings.hidden&&state.item&&!itemHeld)itemNotice=1.5;
+  itemHeld=state.item;itemNotice=Math.max(0,itemNotice-dt);document.querySelector('#item-message').hidden=itemNotice===0;
+  const steer=(state.left?1:0)-(state.right?1:0);
+  if(!settings.hidden) dt=0;
   const profile=DrivingPhysics.profiles[document.querySelector('#profile').value] || DrivingPhysics.profiles.medium;
-  const impact=DrivingPhysics.step(car,steer,dt,profile,walls);
-  const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;
-  ChaseCamera.update(camera,car,dt,impact);
+  let remaining=dt;
+  while(remaining>0){
+   const step=Math.min(remaining,.05);remaining-=step;
+   const impact=DrivingPhysics.step(car,steer,step,profile,walls,state);
+   const forward=car.vx*-Math.sin(car.angle)+car.vz*-Math.cos(car.angle);
+   car.wheelSpin=(car.wheelSpin+forward*step/.33)%(Math.PI*2);
+   car.wheelSteer+=(steer*.48-car.wheelSteer)*(1-Math.exp(-9*step));
+   const y=ground(car.x,car.z,car.y);if(y!==null&&Math.abs(y-car.y)<3)car.y=y;
+   ChaseCamera.update(camera,car,step,impact);DrivingEffects.update(effects,car,step,impact);
+  }
   gl.uniformMatrix4fv(program.vp,false,matrix());gl.bindVertexArray(terrain.vao);gl.uniform3f(program.color,.66,.73,.52);gl.uniform1i(program.xray,0);usePalette(palettes.map,terrain.uvb);gl.drawElements(gl.TRIANGLES,indexCount,gl.UNSIGNED_INT,0);
+  renderEffects();
   // Draw only fragments behind the terrain first, without changing depth. The
   // normal pass then covers exposed fragments with the textured car.
   gl.depthFunc(gl.GREATER);gl.depthMask(false);renderCar(true,true);renderCar(true);
@@ -85,15 +125,65 @@ function frame(ms){let dt=previous?Math.min((ms-previous)/1000,.05):0;previous=m
  }
  requestAnimationFrame(frame);
 }
-const keyMap={a:'left',ArrowLeft:'left',d:'right',ArrowRight:'right'};
-window.addEventListener('keydown',e=>{if(e.target?.tagName==='SELECT')return;let k=keyMap[e.key]||keyMap[e.key.toLowerCase()];if(k){keys[k]=true;e.preventDefault()}});window.addEventListener('keyup',e=>{let k=keyMap[e.key]||keyMap[e.key.toLowerCase()];if(k){keys[k]=false;if(e.target?.tagName!=='SELECT')e.preventDefault()}});window.addEventListener('blur',()=>Object.keys(keys).forEach(k=>keys[k]=false));
-document.querySelector('#profile').addEventListener('focus',()=>Object.keys(keys).forEach(k=>keys[k]=false));
-document.querySelectorAll('[data-key]').forEach(button=>{button.addEventListener('pointerdown',e=>{keys[button.dataset.key]=true;button.setPointerCapture(e.pointerId);e.preventDefault()});for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>keys[button.dataset.key]=false)});
+window.addEventListener('keydown',e=>{
+ const target=e.target,tag=target?.tagName;
+ if(!settings.hidden){
+  const action=target?.dataset?.bind;
+  if(action && e.code && !['Tab','Escape'].includes(e.code)){
+   if(Object.entries(bindings).some(([k,v])=>k!==action&&v.includes(e.code))){target.value='Already in use';return;}
+   bindings[action][0]=e.code;refreshBindings();
+   try{localStorage.setItem('g2-controls',JSON.stringify(Object.fromEntries(Object.keys(bindings).map(k=>[k,bindings[k][0]]))))}catch(_){}
+   e.preventDefault();
+  }
+  return;
+ }
+ if(tag==='SELECT'||tag==='INPUT')return;
+ const code=e.code||e.key;
+ if(Object.values(bindings).some(v=>v.includes(code))){input.down(code);e.preventDefault();}
+});
+window.addEventListener('keyup',e=>{const code=e.code||e.key;input.up(code);if(Object.values(bindings).some(v=>v.includes(code))&&e.target?.tagName!=='SELECT')e.preventDefault();});
+window.addEventListener('blur',()=>input.clear());
+document.querySelectorAll('[data-key]').forEach(button=>{
+ button.addEventListener('pointerdown',e=>{input.touch(e.pointerId,button.dataset.key);button.setPointerCapture(e.pointerId);e.preventDefault();});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,e=>input.release(e.pointerId));
+});
+for(const action of Object.keys(bindings))document.querySelector('#bind-'+action).dataset.bind=action;
+mode.addEventListener('change',updateMode);
+document.querySelector('#settings-open').addEventListener('click',()=>{input.clear();settings.hidden=false;});
+document.querySelector('#settings-close').addEventListener('click',()=>{input.clear();settings.hidden=true;document.querySelector('#settings-close').blur();});
+document.querySelector('#bindings-reset').addEventListener('click',()=>{for(const action of Object.keys(bindings))bindings[action][0]=bindingDefaults[action][0];try{localStorage.removeItem('g2-controls')}catch(_){}refreshBindings();});
+document.querySelector('#profile').addEventListener('focus',()=>input.clear());
+document.querySelector('#profile').addEventListener('change',e=>e.target.blur());
 document.querySelector('#reset').addEventListener('click',reset);document.querySelector('#mapfile').addEventListener('change',async e=>{let f=e.target.files[0];if(!f)return;try{if(f.size>80*1024*1024)throw Error('File is too large.');upload(await f.arrayBuffer())}catch(err){fail(err.message)}e.target.value=''});
+function setCar(data,parts){
+ const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');
+ model.vertexParts=new Array(model.vertices.length/3);
+ for(const part of parts){if(!Number.isInteger(part.start)||!Number.isInteger(part.count)||part.start<0||part.count<0||part.start+part.count>model.vertexParts.length||!Array.isArray(part.pivot)||part.pivot.length!==3||!part.pivot.every(Number.isFinite)||typeof part.name!=='string')throw Error('Invalid car parts');for(let i=part.start;i<part.start+part.count;i++)model.vertexParts[i]=part;}
+ gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';
+}
+async function loadCar(item){
+ const id=++carRequest;
+ const response=await fetch('assets/cars/'+item.file);if(!response.ok)throw Error('Car unavailable');const data=await response.arrayBuffer();
+ if(id===carRequest)setCar(data,item.parts);
+}
+document.querySelector('#vehicle').addEventListener('change',e=>{
+ const item=roster.find(v=>v.id===e.target.value);if(!item)return;
+ document.querySelector('#profile').value=item.tier;input.clear();e.target.blur();
+ loadCar(item).catch(()=>{document.querySelector('#car-status').textContent='Car could not be loaded';});
+});
 if(!gl)fail('WebGL 2 is required. Please try a compatible browser.');else try{
- program=initGL();carBuffer=gl.createBuffer();carIndexBuffer=gl.createBuffer();carUvBuffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);requestAnimationFrame(frame);
+ program=initGL();carBuffer=gl.createBuffer();carIndexBuffer=gl.createBuffer();carUvBuffer=gl.createBuffer();effectsBuffer=gl.createBuffer();gl.enable(gl.DEPTH_TEST);requestAnimationFrame(frame);
  loadPalette('assets/palette-city.png','map');loadPalette('assets/palette-car.png','car');
  fetch('assets/smalltown.g2map').then(r=>{if(!r.ok)throw Error('The included map could not be loaded. Refresh the page, or choose a previously saved .g2map file.');return r.arrayBuffer()}).then(upload).catch(e=>fail(e.message));
- // The included car is optional; the box car remains if it cannot be loaded.
- fetch('assets/car.g2map').then(r=>{if(!r.ok)throw Error('Car asset absent');return r.arrayBuffer()}).then(data=>{const model=parseGeometry(data);if(model.vertices.length>60000||model.indices.length>100000)throw Error('Car geometry too large');gl.bindVertexArray(null);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,carIndexBuffer);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,model.indices,gl.STATIC_DRAW);if(model.uvs){gl.bindBuffer(gl.ARRAY_BUFFER,carUvBuffer);gl.bufferData(gl.ARRAY_BUFFER,model.uvs,gl.STATIC_DRAW);}carGeometry=model;document.querySelector('#car-status').textContent='Experimental recovered car geometry';}).catch(()=>{});
+ // The roster and model pieces are experimental; preserve a single-car
+ // fallback if an optional manifest fails to load.
+ fetch('assets/cars/roster.json').then(r=>{if(!r.ok)throw Error('Roster unavailable');return r.json();}).then(list=>{
+  if(!Array.isArray(list)||!list.length)throw Error('Invalid roster');
+  roster=list.filter(item=>/^[A-Za-z0-9_]+$/.test(item.id)&&item.file===item.id+'.g2map'&&DrivingPhysics.profiles[item.tier]&&Array.isArray(item.parts));
+  if(!roster.length)throw Error('No usable vehicles');
+  const selector=document.querySelector('#vehicle');selector.textContent='';
+  for(const item of roster){const option=document.createElement('option');option.value=item.id;option.textContent=item.label;selector.appendChild(option);}
+  selector.value=roster[0].id;return loadCar(roster[0]);
+ }).catch(()=>fetch('assets/car.g2map').then(r=>{if(!r.ok)throw Error('Car asset absent');return r.arrayBuffer()}).then(data=>setCar(data,[])).catch(()=>{}));
+
 }catch(e){fail(e.message)}

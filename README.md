@@ -45,6 +45,12 @@ python3 tools/pvr_to_png.py /tmp/particles.pvr /tmp/particles.png
 python3 -m unittest discover -s tests -v
 node tests/smoke_game.cjs  # mocked WebGL, not a real-browser test
 node tests/physics.cjs
+node tests/map_collision.cjs
+node tests/controls.cjs
+node tests/effects.cjs
+
+# Optional: regenerate the curated roster from the supplied APK
+python3 -m tools.export_roster /path/to/game.apk game/assets/cars
 ```
 
 ## Driving experiment
@@ -52,34 +58,43 @@ node tests/physics.cjs
 The prototype includes its map and car geometry under `game/assets`, so no map
 upload or APK is needed to try it. Run `python3 -m http.server 8000` from the
 repository root and visit `http://localhost:8000/`, or open the live preview.
-A WebGL 2 browser is required. The car accelerates automatically; use A/D,
-left/right arrows, or touch controls to steer. Select a handling profile for
-the recovered car: slow (65 km/h), medium (95 km/h, default), or fast
-(125 km/h). These are simulated handling profiles, not separate vehicle models.
+A WebGL 2 browser is required. The car accelerates automatically. Use A/D or
+left/right arrows to steer, S or down to brake, and hold both steering controls
+to reverse. Controls settings offers keyboard or touch controls and remappable
+primary keys. Space, W, up, and the touch item button report that no item is
+available; power-ups are not implemented. Settings are stored locally when
+browser storage is available.
+
+The selector offers six experimentally recovered vehicles; each defaults to
+one of the approximate handling profiles: slow (65 km/h), medium (95 km/h),
+or fast (125 km/h). Profiles can also be selected separately. These assignments
+are not recovered game stats, and this is not the full original roster.
 After a prolonged head-on obstruction, the car automatically backs up briefly.
-Reset returns to the starting position. **Save map** and **Load map**
-are optional. Files chosen in the browser are not uploaded to a server. When
+Reset returns to the starting position. **Save map** and **Load map** are optional. Files chosen in the browser are not uploaded to a server. When
 served locally, no online game service is needed. Reproducing the files in
 `.cache/research` is optional research and does not change the bundled assets.
 
-This is a geometry and input experiment, **not the original game**. A
-body and wheels have been extracted from one car model; its handling is a
-placeholder and its appearance and transforms are not fully verified. New
+This is a geometry and input experiment, **not the original game**. Body and
+wheel geometry for six cars has been recovered; their handling is a placeholder
+and appearance and transforms are not fully verified. New
 exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
 in flat colors. The fixed-angle camera follows with lag, speed-based look-ahead and zoom. A
 cyan depth-tested silhouette shows the car through opaque geometry. Prototype
-wall collisions are inferred from visible vertical
-triangles: they are approximate, can miss or misidentify obstacles, and are not
-the original collision or damage system. Low mesh pieces are ignored as an
-approximation for small props, not actually pushed or broken. Glancing collisions
-retain tangential momentum; hard impacts shake the camera. Camera zoom supports
-an airborne height if supplied, but the prototype has no jump simulation.
-There is no traffic, breakable objects, jump physics, police, missions,
-progress save system, or unlocks. Ground following and tile transforms are
-approximations, and some scene data may be missing. There is no offline install or service worker;
+wall collisions are inferred from visible near-vertical triangles, including
+low fence rails. They are approximate, can miss or misidentify obstacles, and
+are not the original collision or damage system; the flattened map lacks the
+metadata needed to distinguish breakable props from solid walls. Glancing
+collisions retain tangential momentum; hard impacts shake the camera. Wheels,
+body tilt, skid marks, smoke, and sparks are prototype animations. Camera zoom
+supports an airborne height if supplied, but there is no jump simulation.
+There is no traffic, breakable objects, police, missions, progress save system,
+or unlocks. SmallTown is a finite recovered map, not an endless chunk system;
+other regions and procedural road connections have not been reconstructed.
+Ground following and tile transforms are approximations, and some scene data
+may be missing. There is no offline install or service worker;
 the included files must be served locally to run without internet.
 
 The BAR reader understands the index of the examined version 1 archives. It
