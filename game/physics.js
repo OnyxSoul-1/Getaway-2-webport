@@ -4,6 +4,12 @@
   'use strict';
   const CELL = 16;
   const RADIUS = 0.85;
+  // Profiles tune the single recovered car, not separate unlocked car models.
+  const profiles = Object.freeze({
+    slow: Object.freeze({maxKmh:65, acceleration:12, grip:4.3, turn:1.05}),
+    medium: Object.freeze({maxKmh:95, acceleration:19, grip:3.2, turn:1.25}),
+    fast: Object.freeze({maxKmh:125, acceleration:25, grip:2.4, turn:1.45})
+  });
 
   function createWalls(vertices, indices) {
     const cells = new Map();
@@ -64,18 +70,22 @@
 
   // A powered car with a separate travel velocity. This retains some lateral
   // momentum in turns while grip pulls it back toward the nose of the car.
-  function drive(car, steer, dt) {
+  function drive(car, steer, dt, profile = profiles.medium, backing = false) {
     const speed = Math.hypot(car.vx, car.vz);
-    car.angle += steer * (0.75 + 0.55 * Math.min(speed / 18, 1)) * dt;
-    const targetSpeed = 34;
+    car.angle += steer * profile.turn * (0.6 + 0.4 * Math.min(speed / 12, 1)) * (backing ? -1 : 1) * dt;
     const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
     const forward = car.vx * fx + car.vz * fz;
     const lateralX = car.vx - forward * fx, lateralZ = car.vz - forward * fz;
-    const nextForward = Math.min(targetSpeed, Math.max(0, forward + 22 * dt));
-    const grip = Math.exp(-3.2 * dt);
+    const nextForward = backing ? Math.max(-6, forward - 20 * dt) : Math.min(profile.maxKmh / 3.6, Math.max(0, forward + profile.acceleration * dt));
+    const grip = Math.exp(-profile.grip * dt);
     car.vx = fx * nextForward + lateralX * grip;
     car.vz = fz * nextForward + lateralZ * grip;
+    const limit = backing ? 6 : profile.maxKmh / 3.6;
+    const actual = Math.hypot(car.vx, car.vz);
+    if (actual > limit) { car.vx *= limit / actual; car.vz *= limit / actual; }
     car.speed = Math.hypot(car.vx, car.vz);
+    const desiredRoll = -steer * Math.min(speed / 15, 1) * 0.09;
+    car.roll = (car.roll || 0) + (desiredRoll - (car.roll || 0)) * (1 - Math.exp(-7 * dt));
   }
 
   // Substeps prevent tunneling. Obstacles remain solid; a glancing hit keeps
@@ -96,13 +106,30 @@
     return impact;
   }
 
-  // The recovered model faces +Z, while the prototype's forward vector is -Z.
-  function modelVertex(car, x, y, z) {
-    const c = Math.cos(car.angle + Math.PI), s = Math.sin(car.angle + Math.PI);
-    return [car.x + x * c + z * s, car.y + y, car.z - x * s + z * c];
+  // Automatic driving needs an escape from a dead-on wall even though there
+  // is no reverse control: back off briefly, then resume forward acceleration.
+  function step(car, steer, dt, profile, walls) {
+    const backing = (car.backing || 0) > 0;
+    drive(car, steer, dt, profile, backing);
+    const impact = move(car, dt, walls);
+    if (backing) { car.backing = Math.max(0, car.backing - dt); car.blocked = 0; }
+    else if (impact > 0 && car.speed < 1.5) {
+      car.blocked = (car.blocked || 0) + dt;
+      if (car.blocked > 0.7) { car.backing = 0.9; car.blocked = 0; }
+    } else car.blocked = 0;
+    return impact;
   }
 
-  const api = {createWalls, wallAt, drive, move, modelVertex};
+  // The recovered model faces +Z, while the prototype's forward vector is -Z.
+  function modelVertex(car, x, y, z) {
+    const roll = car.roll || 0, pivot = 0.35;
+    const tiltedX = x * Math.cos(roll) - (y - pivot) * Math.sin(roll);
+    const tiltedY = pivot + x * Math.sin(roll) + (y - pivot) * Math.cos(roll);
+    const c = Math.cos(car.angle + Math.PI), s = Math.sin(car.angle + Math.PI);
+    return [car.x + tiltedX * c + z * s, car.y + tiltedY, car.z - tiltedX * s + z * c];
+  }
+
+  const api = {profiles, createWalls, wallAt, drive, move, step, modelVertex};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrivingPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

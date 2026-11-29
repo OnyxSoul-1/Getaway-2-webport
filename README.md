@@ -53,8 +53,11 @@ The prototype includes its map and car geometry under `game/assets`, so no map
 upload or APK is needed to try it. Run `python3 -m http.server 8000` from the
 repository root and visit `http://localhost:8000/`, or open the live preview.
 A WebGL 2 browser is required. The car accelerates automatically; use A/D,
-left/right arrows, or touch controls to steer. Reset returns to the starting
-position. **Save map** and **Load map**
+left/right arrows, or touch controls to steer. Select a handling profile for
+the recovered car: slow (65 km/h), medium (95 km/h, default), or fast
+(125 km/h). These are simulated handling profiles, not separate vehicle models.
+After a prolonged head-on obstruction, the car automatically backs up briefly.
+Reset returns to the starting position. **Save map** and **Load map**
 are optional. Files chosen in the browser are not uploaded to a server. When
 served locally, no online game service is needed. Reproducing the files in
 `.cache/research` is optional research and does not change the bundled assets.
