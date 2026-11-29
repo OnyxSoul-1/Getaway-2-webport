@@ -15,7 +15,9 @@
       const length = Math.hypot(nx, ny, nz);
       const minY = Math.min(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
       const maxY = Math.max(vertices[a + 1], vertices[b + 1], vertices[c + 1]);
-      if (length < 1e-6 || Math.abs(ny) / length > 0.35 || maxY - minY < 0.4) continue;
+      // Low vertical pieces act like lightweight props; the recovered mesh has
+      // no object mass or breakability metadata, so this is only an estimate.
+      if (length < 1e-6 || Math.abs(ny) / length > 0.35 || maxY - minY < 1.0) continue;
       const x0 = Math.floor(Math.min(vertices[a], vertices[b], vertices[c]) / CELL);
       const x1 = Math.floor(Math.max(vertices[a], vertices[b], vertices[c]) / CELL);
       const z0 = Math.floor(Math.min(vertices[a + 2], vertices[b + 2], vertices[c + 2]) / CELL);
@@ -60,28 +62,38 @@
     return false;
   }
 
-  function velocity(speed, throttle, dt) {
-    if (throttle > 0) speed += (speed < 0 ? 45 : 28) * dt;
-    else if (throttle < 0) speed -= (speed > 0 ? 48 : 20) * dt;
-    speed *= Math.exp(-(throttle ? 0.45 : 1.1) * dt);
-    return Math.max(-11, Math.min(36, speed));
+  // A powered car with a separate travel velocity. This retains some lateral
+  // momentum in turns while grip pulls it back toward the nose of the car.
+  function drive(car, steer, dt) {
+    const speed = Math.hypot(car.vx, car.vz);
+    car.angle += steer * (0.75 + 0.55 * Math.min(speed / 18, 1)) * dt;
+    const targetSpeed = 34;
+    const fx = -Math.sin(car.angle), fz = -Math.cos(car.angle);
+    const forward = car.vx * fx + car.vz * fz;
+    const lateralX = car.vx - forward * fx, lateralZ = car.vz - forward * fz;
+    const nextForward = Math.min(targetSpeed, Math.max(0, forward + 22 * dt));
+    const grip = Math.exp(-3.2 * dt);
+    car.vx = fx * nextForward + lateralX * grip;
+    car.vz = fz * nextForward + lateralZ * grip;
+    car.speed = Math.hypot(car.vx, car.vz);
   }
 
+  // Substeps prevent tunneling. Obstacles remain solid; a glancing hit keeps
+  // tangential momentum instead of bouncing to a complete stop.
   function move(car, dt, walls) {
-    const distance = car.speed * dt;
-    const steps = Math.max(1, Math.ceil(Math.abs(distance) / 0.4));
-    const dx = -Math.sin(car.angle) * distance / steps;
-    const dz = -Math.cos(car.angle) * distance / steps;
-    let hit = false;
+    const steps = Math.max(1, Math.ceil(Math.hypot(car.vx, car.vz) * dt / 0.35));
+    let impact = 0;
     for (let i = 0; i < steps; i++) {
+      const dx = car.vx * dt / steps, dz = car.vz * dt / steps;
       if (!wallAt(walls, car.x + dx, car.y, car.z + dz)) { car.x += dx; car.z += dz; continue; }
-      hit = true;
-      if (!wallAt(walls, car.x + dx, car.y, car.z)) car.x += dx;
-      else if (!wallAt(walls, car.x, car.y, car.z + dz)) car.z += dz;
-      break;
+      const canX = !wallAt(walls, car.x + dx, car.y, car.z);
+      const canZ = !wallAt(walls, car.x, car.y, car.z + dz);
+      if (canX && Math.abs(dx) > 1e-8) { car.x += dx; impact = Math.max(impact, Math.abs(car.vz)); car.vz = 0; }
+      else if (canZ && Math.abs(dz) > 1e-8) { car.z += dz; impact = Math.max(impact, Math.abs(car.vx)); car.vx = 0; }
+      else { impact = Math.max(impact, Math.hypot(car.vx, car.vz)); car.vx = 0; car.vz = 0; break; }
     }
-    if (hit) car.speed *= -0.15;
-    return hit;
+    car.speed = Math.hypot(car.vx, car.vz);
+    return impact;
   }
 
   // The recovered model faces +Z, while the prototype's forward vector is -Z.
@@ -90,7 +102,7 @@
     return [car.x + x * c + z * s, car.y + y, car.z - x * s + z * c];
   }
 
-  const api = {createWalls, wallAt, velocity, move, modelVertex};
+  const api = {createWalls, wallAt, drive, move, modelVertex};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrivingPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

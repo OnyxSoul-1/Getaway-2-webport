@@ -52,8 +52,9 @@ node tests/physics.cjs
 The prototype includes its map and car geometry under `game/assets`, so no map
 upload or APK is needed to try it. Run `python3 -m http.server 8000` from the
 repository root and visit `http://localhost:8000/`, or open the live preview.
-A WebGL 2 browser is required. Use WASD or arrow keys (or touch controls) to
-drive; reset returns to the starting position. **Save map** and **Load map**
+A WebGL 2 browser is required. The car accelerates automatically; use A/D,
+left/right arrows, or touch controls to steer. Reset returns to the starting
+position. **Save map** and **Load map**
 are optional. Files chosen in the browser are not uploaded to a server. When
 served locally, no online game service is needed. Reproducing the files in
 `.cache/research` is optional research and does not change the bundled assets.
@@ -65,9 +66,15 @@ exports preserve UVs for one observed layout. The preview can sample the city
 and car palettes, but applies one palette to the entire map and one to the entire
 car: material groups, UV orientation, and other textures are not decoded, so
 some colors will be incorrect. Previously saved geometry without UVs still loads
-in flat colors. Prototype wall collisions are inferred from visible vertical
+in flat colors. The fixed-angle camera follows with lag, speed-based look-ahead and zoom. A
+cyan depth-tested silhouette shows the car through opaque geometry. Prototype
+wall collisions are inferred from visible vertical
 triangles: they are approximate, can miss or misidentify obstacles, and are not
-the original collision or damage system. There is no traffic, police, missions,
+the original collision or damage system. Low mesh pieces are ignored as an
+approximation for small props, not actually pushed or broken. Glancing collisions
+retain tangential momentum; hard impacts shake the camera. Camera zoom supports
+an airborne height if supplied, but the prototype has no jump simulation.
+There is no traffic, breakable objects, jump physics, police, missions,
 progress save system, or unlocks. Ground following and tile transforms are
 approximations, and some scene data may be missing. There is no offline install or service worker;
 the included files must be served locally to run without internet.

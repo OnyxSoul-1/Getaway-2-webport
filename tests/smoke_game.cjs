@@ -17,7 +17,7 @@ const gl = {
   useProgram(){},getAttribLocation:(_,name)=>name==='position'?0:1,getUniformLocation:(_,name)=>name,
   createVertexArray:()=>({}),bindVertexArray(){},createBuffer:()=>({}),bindBuffer(){},bufferData(){},
   enableVertexAttribArray(){},disableVertexAttribArray(){},vertexAttribPointer(){},deleteVertexArray(){},deleteBuffer(){},
-  enable(){},viewport(){},clearColor(){},clear(){},uniformMatrix4fv(){},uniform3f(){},uniform1i(name,v){if(name==='usePalette')paletteSelections.push(v)},drawElements(){},drawArrays(){},
+  enable(){},depthFunc(){},depthMask(){},viewport(){},clearColor(){},clear(){},uniformMatrix4fv(){},uniform3f(){},uniform1i(name,v){if(name==='usePalette')paletteSelections.push(v)},drawElements(){},drawArrays(){},
   createTexture:()=>({}),bindTexture(){},pixelStorei(){},texImage2D(){},texParameteri(){},activeTexture(){}
 };
 const elements = {};
@@ -36,7 +36,7 @@ const sandbox = {
   document:{querySelector:el,querySelectorAll:()=>[]},
   window:{addEventListener(type,fn){listeners['window:'+type]=fn;}},
   console,devicePixelRatio:1,Math,Map,Number,Float32Array,Uint32Array,DataView,ArrayBuffer,Error,Blob,Image:class {set src(value){this.onload();}},
-  DrivingPhysics:require('../game/physics.js'),
+  DrivingPhysics:require('../game/physics.js'),ChaseCamera:require('../game/camera.js'),
   URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},
   requestAnimationFrame:fn=>{nextFrame=fn;},fetch:async(url)=>{requested.push(url);return {ok:true,arrayBuffer:async()=>bytes};}
 };
@@ -50,9 +50,16 @@ setImmediate(()=>{
   assert.equal(el('#save-map').href,'blob:test');
   assert.match(el('#car-status').textContent,/recovered car/);
   nextFrame(16);
-  listeners['window:keydown']({key:'w',preventDefault(){}});
   nextFrame(66);nextFrame(116);
-  assert(Number(el('#speed').textContent)>0,'keyboard input should accelerate the car');
+  assert(Number(el('#speed').textContent)>0,'car should accelerate without input');
+  const viewBefore = vm.runInContext('Array.from(matrix())', context);
+  vm.runInContext('car.angle += Math.PI', context);
+  assert.deepEqual(vm.runInContext('Array.from(matrix())', context), viewBefore,
+    'camera orientation and position must not turn with the car');
+  listeners['window:keydown']({key:'ArrowLeft',preventDefault(){}});
+  assert.equal(vm.runInContext('keys.left', context),true);
+  listeners['window:keyup']({key:'ArrowLeft',preventDefault(){}});
+  assert.equal(vm.runInContext('keys.left', context),false);
   assert.throws(()=>vm.runInContext('parseGeometry(new ArrayBuffer(1))',context),/invalid/);
   const v2 = new ArrayBuffer(12+vertices.length*4+4*8+indices.length*4), d = new DataView(v2);
   d.setUint32(0,0x324d3247,true);d.setUint32(4,4,true);d.setUint32(8,6,true);
